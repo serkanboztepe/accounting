@@ -214,4 +214,30 @@ class ChecksScreenTest extends TestCase
         Livewire::test(CreateCheck::class)
             ->assertFormFieldExists('status', fn ($field) => array_keys($field->getOptions()) === ['issued', 'paid']);
     }
+
+    /** Kullanıcı 03.12: çek listesinde Excel'e aktar — ekrandaki süzgeç neyse dosyada o; metinler listedekiyle aynı. */
+    public function test_export_follows_current_filter_and_writes_xlsx(): void
+    {
+        config(['app.cari_lock' => false]);
+        $p = Party::create(['name' => 'Excel Dökümü']);
+        Check::create(['party_id' => $p->id, 'amount' => 1500.5, 'due_date' => '2027-01-10', 'status' => 'issued', 'check_number' => 'A1']);
+        Check::create(['party_id' => $p->id, 'amount' => 99, 'due_date' => '2026-07-01', 'status' => 'paid']);
+
+        $page = Livewire::test(ListChecks::class)->searchTable('Excel Dökümü')->instance();
+        $rows = \App\Support\ChecksExport::rows($page->getFilteredSortedTableQuery());
+
+        $this->assertCount(2, $rows); // başlık + yalnız bekleyen çek (ödenmiş süzgeçte gizli)
+        $this->assertSame(['Verdiğim', 'Excel Dökümü'], array_slice($rows[1], 0, 2));
+        $this->assertSame(1500.5, $rows[1][3]);
+        $this->assertSame('A1', $rows[1][8]);
+
+        $path = \App\Support\ChecksExport::toFile($page->getFilteredSortedTableQuery());
+        $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();
+        $this->assertSame('Vade', $sheet->getCell('F1')->getValue());
+        $this->assertSame('10.01.2027', $sheet->getCell('F2')->getFormattedValue());
+        $this->assertEquals(1500.5, $sheet->getCell('D3')->getCalculatedValue()); // Toplam satırı
+        @unlink($path);
+
+        Livewire::test(ListChecks::class)->callAction('export')->assertFileDownloaded(\App\Support\ChecksExport::fileName());
+    }
 }

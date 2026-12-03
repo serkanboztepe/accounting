@@ -32,15 +32,12 @@ class ChecksTable
                     ->color(fn (string $state) => $state === 'Aldığım' ? 'success' : 'warning'),
                 TextColumn::make('party.name')->label('Kişi / Firma')->placeholder('—')->searchable()->sortable(),
                 TextColumn::make('purpose')->label('Ne için')->wrap()->placeholder('—')
-                    ->state(fn (Check $r) => $r->description
-                        ?: ($r->contractPayment ? $r->contractPayment->contract()->withoutGlobalScopes()->value('title') : null)
-                        ?: $r->ledgerEntry?->description),
+                    ->state(fn (Check $r) => self::purposeOf($r)),
                 TextColumn::make('amount')->label('Tutar')->money('TRY')->sortable(),
                 TextColumn::make('due_date')->label('Vade')->date('d.m.Y')->sortable()
                     ->description(fn (Check $r) => self::daysLeft($r)),
                 TextColumn::make('status')->label('Durum')->badge()
-                    ->formatStateUsing(fn (string $state, Check $r) => CheckForm::STATES[CheckForm::directionOf($state)][$state]
-                        ?? ['bounced' => 'Karşılıksız (eski kayıt)', 'cancelled' => 'İptal (eski kayıt)'][$state] ?? $state)
+                    ->formatStateUsing(fn (string $state) => self::statusLabel($state))
                     ->color(fn (string $state) => match ($state) {
                         'paid', 'collected' => 'success', 'bounced' => 'danger', 'cancelled' => 'gray', default => 'warning'}),
                 TextColumn::make('check_number')->label('Çek No')->searchable()->toggleable(isToggledHiddenByDefault: true),
@@ -107,7 +104,22 @@ class ChecksTable
         }
     }
 
-    private static function daysLeft(Check $r): ?string
+    /** Listede ve Excel dökümünde aynı "Ne için" metni. */
+    public static function purposeOf(Check $r): ?string
+    {
+        return $r->description
+            ?: ($r->contractPayment ? $r->contractPayment->contract()->withoutGlobalScopes()->value('title') : null)
+            ?: $r->ledgerEntry?->description;
+    }
+
+    /** Listede ve Excel dökümünde aynı durum etiketi. */
+    public static function statusLabel(string $state): string
+    {
+        return CheckForm::STATES[CheckForm::directionOf($state)][$state]
+            ?? ['bounced' => 'Karşılıksız (eski kayıt)', 'cancelled' => 'İptal (eski kayıt)'][$state] ?? $state;
+    }
+
+    public static function daysLeft(Check $r): ?string
     {
         if (! $r->due_date || ! in_array($r->status, ['issued', 'portfolio'], true)) {
             return null;
