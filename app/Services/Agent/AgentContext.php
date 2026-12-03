@@ -125,7 +125,8 @@ final class AgentContext
         $lines = ['# ŞU ANKİ DURUM', 'Şimdi: ' . $now->format('Y-m-d H:i') . ' ' . $days[$now->dayOfWeek] . ' (İstanbul). "Bugün" = ' . $now->toDateString()
             . ', "dün" = ' . $now->copy()->subDay()->toDateString() . '.'];
 
-        if ($open = AgentProposal::open($phone)) {
+        // Sabah listesinde ya da hatırlatmada yeniden sorulan eski kart da (60 dk'yı geçmiş olsa) görünsün: yeni öneride open_card buna göre.
+        if ($open = AgentProposal::open($phone) ?? AgentProposal::shownOpen($phone)) {
             $x = $open->extracted;
             $lines[] = '';
             $lines[] = 'AÇIK ÖNERİ (id ' . $open->id . ', ' . Carbon::parse($open->updated_at)->timezone(self::TIMEZONE)->format('H:i') . '\'de önerildi, '
@@ -133,9 +134,22 @@ final class AgentContext
             $lines[] = $open->summary;
             $lines[] = 'İşlemleri: ' . AgentLog::brief($x['ops'] ?? [], 1200);
             $lines[] = 'Müşterinin son mesajı bu karta cevap olabilir: onaysa confirm(' . $open->id . '), vazgeçmeyse cancel, itiraz/düzeltmeyse yeni propose (eskisinin yerine geçer).';
+            if (! empty($x['card_sent'])) {
+                $lines[] = 'Bu kart gösterildi: yeni propose\'da open_card ver — düzeltme/ek ise "replace", ilgisiz yeni kayıt ise "separate" (sıraya girer).';
+            }
         } else {
             $lines[] = '';
             $lines[] = 'Açık öneri yok.';
+        }
+        $queued = AgentProposal::queued($phone);
+        if ($queued->isNotEmpty()) {
+            $lines[] = 'SIRADA ' . $queued->count() . ' kayıt bekliyor (açık kart evet/iptal ile çözülünce sistem kendisi gösterir; yeniden önerme): '
+                . $queued->map(fn ($q) => mb_strimwidth(preg_replace('/\s+/u', ' ', (string) $q->summary), 0, 120, '…'))->implode(' | ');
+        }
+        if (($questions = AgentProposal::pendingQuestionLines($phone)) !== []) {
+            $lines[] = '';
+            $lines[] = 'CEVAP BEKLEYEN SORULARIN (müşteri cevap vermeden başka işe geçtiyse o iş bitince sistem yeniden sorar; müşterinin mesajı bunlardan birinin cevabı olabilir):';
+            array_push($lines, ...$questions);
         }
         if (($reminders = \App\Support\DailyAgenda::contextLines($phone)) !== []) {
             $lines[] = '';

@@ -21,7 +21,10 @@ class WhatsappPendingExpense extends Model
 
     public const AGENT_SUPERSEDED = 'agent_superseded';
 
-    public const AGENT_STATUSES = [self::AGENT_OPEN, self::AGENT_CONFIRMED, self::AGENT_CANCELLED, self::AGENT_SUPERSEDED];
+    /** Sırada bekleyen öneri (03.12): açık kart çözülmeden gelen AYRI yeni kayıt — eskisini kapatmaz, sırası gelince yeniden denenip gösterilir. */
+    public const AGENT_QUEUED = 'agent_queued';
+
+    public const AGENT_STATUSES = [self::AGENT_OPEN, self::AGENT_CONFIRMED, self::AGENT_CANCELLED, self::AGENT_SUPERSEDED, self::AGENT_QUEUED];
 
     protected $fillable = [
         'phone',

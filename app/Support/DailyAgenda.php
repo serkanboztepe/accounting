@@ -4,6 +4,8 @@ namespace App\Support;
 
 use App\Models\HubPhone;
 use App\Models\Reminder;
+use App\Models\WhatsappPendingExpense;
+use App\Services\Agent\Ops\AgentProposal;
 use App\Tenancy\Tenancy;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -24,10 +26,13 @@ final class DailyAgenda
         $today = Carbon::parse($today->toDateString(), Reminder::TIMEZONE);
         $tomorrow = $today->copy()->addDay();
         $out = [];
-        foreach (self::rows()->groupBy(fn (Reminder $r) => Phone::normalize($r->phone)) as $phone => $rows) {
+        $byPhone = self::rows()->groupBy(fn (Reminder $r) => Phone::normalize($r->phone));
+        $cards = self::pendingCards($today);
+        foreach ($byPhone->keys()->merge($cards->keys())->unique() as $phone) {
             if (! self::phoneActive((string) $phone)) {
                 continue;
             }
+            $rows = $byPhone->get($phone, collect());
             $sections = [];
             $todayLines = $rows->filter(fn (Reminder $r) => self::occursOn($r, $today))->sortBy(fn ($r) => $r->event_time ?? '99')
                 ->map(fn (Reminder $r) => self::line($r))->values()->all();
@@ -50,11 +55,14 @@ final class DailyAgenda
             if ($pending !== []) {
                 $sections[] = ($sections === [] ? '📋 ' : '') . "*Bekleyenler*\n" . implode("\n", $pending);
             }
-            if ($sections === []) {
-                continue;
-            }
             if ($todayLines !== [] || $pending !== []) {
                 $sections[] = 'Biten işi "bitti" diye yazman yeterli (ör. *' . mb_strimwidth(self::plain($rows->first(fn ($r) => self::occursOn($r, $today) || self::pendingDays($r, $today) !== null)), 0, 30, '…') . ' bitti*).';
+            }
+            if ($card = $cards->get($phone)) {
+                $sections[] = self::cardSection($card);
+            }
+            if ($sections === []) {
+                continue;
             }
             $out[(string) $phone] = implode("\n\n", $sections);
         }
@@ -63,12 +71,76 @@ final class DailyAgenda
     }
 
     /**
+     * Onay bekleyen kart (03.12, Tok: unutulan kart 4 gün yazılmadan kaldı): numara başına sıranın başındaki kart — ajanın gösterdiği
+     * açık kart ya da eski yolun onay bekleyen taslağı — en çok 7 gün. Sıradakiler yalnız sayılır.
+     *
+     * @return Collection<string, array{row: WhatsappPendingExpense, days: int, queued: int}>
+     */
+    private static function pendingCards(Carbon $today): Collection
+    {
+        $since = $today->copy()->subDays(AgentProposal::PENDING_DAYS)->startOfDay()->setTimezone(config('app.timezone'));
+        $rows = WhatsappPendingExpense::where('created_at', '>=', $since)
+            ->where(fn ($q) => $q->where(fn ($w) => $w->where('status', WhatsappPendingExpense::AGENT_OPEN)
+                    ->where(fn ($v) => $v->where('extracted', 'like', '%"card_sent":true%')->orWhere('extracted', 'like', '%"list_pending":true%')))
+                ->orWhere('status', 'awaiting_confirmation'))
+            ->where('summary', '!=', '')
+            // DraftFollowUp ile aynı: cari kartı sorusu ve maaş takibi yarım kayıt değil (kendi akışları var).
+            ->where('extracted', 'not like', '%"kind":"' . \App\Services\Whatsapp\PartyInfoDraft::KIND . '"%')
+            ->where('extracted', 'not like', '%"kind":"' . \App\Support\SalaryFollowUp::KIND . '"%')
+            ->orderByDesc('id')->get();
+        $queued = WhatsappPendingExpense::where('status', WhatsappPendingExpense::AGENT_QUEUED)->where('created_at', '>=', now()->subDays(AgentProposal::QUEUE_DAYS))->get()
+            ->countBy(fn ($q) => Phone::normalize($q->phone));
+
+        return $rows->groupBy(fn ($p) => Phone::normalize($p->phone))->map(fn ($list, $phone) => [
+            'row' => $list->first(),
+            'days' => (int) Carbon::parse($list->first()->created_at)->timezone(Reminder::TIMEZONE)->startOfDay()->diffInDays($today),
+            'queued' => (int) ($queued[$phone] ?? 0),
+        ]);
+    }
+
+    /** "⏳ Onay bekleyen kayıt (28.11'den beri)" + kartın satırları (onay sorusu hariç) + evet/iptal + sıradaki sayısı. */
+    private static function cardSection(array $card): string
+    {
+        $row = $card['row'];
+        $lines = array_filter(array_map('trim', explode("\n", (string) $row->summary)),
+            fn ($l) => $l !== '' && ! preg_match('/^(Kaydedeyim mi|Tutarı belgeden okudum|✅ Onaylamak için)/u', $l));
+        $since = Carbon::parse($row->created_at)->timezone(Reminder::TIMEZONE)->locale('tr')->translatedFormat('j F');
+        $head = '⏳ *Onay bekleyen kayıt* (' . ($card['days'] >= AgentProposal::PENDING_DAYS ? $card['days'] . ' gündür' : $since . '\'den beri') . ')';
+        $ask = $card['days'] >= AgentProposal::PENDING_DAYS
+            ? 'Son kez soruyorum: kaydetmem için *evet*, gerek yoksa *iptal* yaz.'
+            : 'Kaydetmem için *evet*, gerek yoksa *iptal* yaz.';
+
+        return $head . "\n" . implode("\n", $lines) . "\n" . $ask . ($card['queued'] > 0 ? "\nSırada {$card['queued']} kayıt daha var." : '');
+    }
+
+    /**
      * Liste gönderildikten sonra (gönderilemese de — aynı gün ikinci kez denenmez): bugünün işleri "bekliyor" olur, listenin taşıdığı
      * hatırlatma anları (bir gün önce / o gün 09:00) tüketilir. Sistem defteri: işlem geçmişine satır yazmaz (saveQuietly).
+     * Onay bekleyen kart: gösterildi say ve yeniden etkinleştir (sonraki "evet" ona bağlanır); 7 günü geçen kart düşer, sıradaki öne geçer.
      */
     public static function consume(Carbon $today): void
     {
         $today = Carbon::parse($today->toDateString(), Reminder::TIMEZONE);
+        foreach (self::pendingCards($today) as $phone => $card) {
+            if (! self::phoneActive((string) $phone)) {
+                continue;
+            }
+            $row = $card['row'];
+            $row->timestamps = false;
+            $row->forceFill(['updated_at' => now()] + ($row->status === WhatsappPendingExpense::AGENT_OPEN
+                ? ['extracted' => ['card_sent' => true] + (array) $row->extracted] : []))->saveQuietly();
+        }
+        $expired = WhatsappPendingExpense::where('status', WhatsappPendingExpense::AGENT_OPEN)
+            ->where('created_at', '<', $today->copy()->subDays(AgentProposal::PENDING_DAYS)->startOfDay()->setTimezone(config('app.timezone')))
+            ->where('extracted', 'like', '%"card_sent":true%')->get();
+        foreach ($expired as $old) {
+            $old->update(['status' => WhatsappPendingExpense::AGENT_SUPERSEDED]);
+            // Sıradaki kayıt güncel veriyle yeni kart olur; müşteriye ertesi sabahki listede gösterilir (o zaman "gösterildi" sayılır).
+            $next = AgentProposal::promote($old->phone);
+            if (isset($next['proposal_id']) && ($p = WhatsappPendingExpense::find($next['proposal_id']))) {
+                $p->update(['extracted' => ['list_pending' => true] + (array) $p->extracted]);
+            }
+        }
         $until = $today->copy()->setTime(23, 59, 59);
         foreach (self::rows() as $r) {
             $dirty = false;

@@ -113,7 +113,8 @@ class WhatsappDraftFollowUpTest extends TestCase
         $this->assertSame(0, WhatsappPendingExpense::where('phone', self::PHONE)->where('status', 'awaiting_confirmation')->count());
     }
 
-    public function test_command_sends_after_30_minutes_then_next_day_then_stops(): void
+    /** 03.12: ertesi günkü ikinci ayrı mesaj kalktı — onay bekleyen kart her sabah 09:00 listesinde sorulur (DailyAgenda). */
+    public function test_command_sends_after_30_minutes_once_then_morning_list_asks(): void
     {
         $start = Carbon::parse('2026-10-14 14:00', 'Europe/Istanbul');
         $this->travelTo($start);
@@ -136,11 +137,9 @@ class WhatsappDraftFollowUpTest extends TestCase
 
         $this->travelTo(Carbon::parse('2026-10-15 09:00', 'Europe/Istanbul'));
         $this->artisan('drafts:follow-up')->assertSuccessful();
-        $this->assertSame(2, $this->sent(), 'ertesi gün bir kez daha');
-
-        $this->travelTo(Carbon::parse('2026-10-16 09:00', 'Europe/Istanbul'));
-        $this->artisan('drafts:follow-up')->assertSuccessful();
-        $this->assertSame(2, $this->sent(), 'en fazla 2');
+        $this->assertSame(1, $this->sent(), 'ertesi gün ayrı mesaj yok');
+        $list = \App\Support\DailyAgenda::build(Carbon::parse('2026-10-15', 'Europe/Istanbul'))['905558880000'] ?? '';
+        $this->assertStringContainsString('⏳ *Onay bekleyen kayıt*', $list, 'sabah listesinde sorulur');
     }
 
     public function test_command_waits_for_morning_and_skips_cancelled(): void

@@ -42,7 +42,13 @@ final class AgentProposal
      * @param  list<array<string, mixed>>  $ops
      * @return array{ok: bool, issues?: list<string>, noop?: string, proposal_id?: int, card?: string, effects?: array, warnings?: list<string>}
      */
-    public static function propose(string $phone, array $ops, string $sourceText = '', bool $store = true): array
+    /** Gösterilmiş açık kartın sırayı (ve sabah listesini) tuttuğu en uzun süre (kullanıcı 03.12: 7 gün sorulur, sonra düşer). */
+    public const PENDING_DAYS = 7;
+
+    /** Sırada bekleyen kaydın en uzun bekleme süresi (öne geçince kendi 7 günü başlar). */
+    public const QUEUE_DAYS = 30;
+
+    public static function propose(string $phone, array $ops, string $sourceText = '', bool $store = true, ?string $openCard = null): array
     {
         $ops = array_values(array_filter($ops, 'is_array'));
         if ($ops === []) {
@@ -89,10 +95,26 @@ final class AgentProposal
                 'warnings' => $run['warnings'], 'meta' => $meta];
         }
 
-        WhatsappPendingExpense::agentOpen($phone)->update(['status' => WhatsappPendingExpense::AGENT_SUPERSEDED]);
+        // Kart sırası (03.12, Tok): müşteriye gösterilmiş ve çözülmemiş kart varken yeni öneri ya onun düzeltmesi/ekidir (yerine geçer)
+        // ya da ilgisiz yeni kayıttır (sıraya girer — eskisi sessizce kaybolmasın). Hangisi olduğunu ajan söyler; söylemezse karar
+        // tahmin edilmez: sıraya giren düzeltme, müşteri "evet" deyince eski yanlış kartın yazılmasına yol açardı.
+        $status = WhatsappPendingExpense::AGENT_OPEN;
+        if ($shownOpen = self::shownOpen($phone)) {
+            if (! in_array($openCard, ['replace', 'separate'], true)) {
+                return ['ok' => false, 'issues' => ['Müşteriye gösterilmiş, cevap bekleyen kart var: «' . mb_strimwidth(preg_replace('/\s+/u', ' ', (string) $shownOpen->summary), 0, 220, '…')
+                    . '». Bu öneri onun düzeltmesi/eki mi (open_card="replace": kartın yerine geçer) yoksa ilgisiz YENİ bir kayıt mı '
+                    . '(open_card="separate": sıraya girer, açık kart çözülünce gösterilir)? open_card ile yeniden öner.']];
+            }
+            if ($openCard === 'separate') {
+                $status = WhatsappPendingExpense::AGENT_QUEUED;
+            }
+        }
+        if ($status === WhatsappPendingExpense::AGENT_OPEN) {
+            WhatsappPendingExpense::agentOpen($phone)->update(['status' => WhatsappPendingExpense::AGENT_SUPERSEDED]);
+        }
         $proposal = WhatsappPendingExpense::create([
             'phone' => $phone,
-            'status' => WhatsappPendingExpense::AGENT_OPEN,
+            'status' => $status,
             'summary' => $card,
             'extracted' => [
                 'agent' => true,
@@ -115,7 +137,50 @@ final class AgentProposal
             'effects' => $effects,
             'warnings' => $run['warnings'],
             'meta' => $meta,
-        ];
+        ] + ($status === WhatsappPendingExpense::AGENT_QUEUED ? ['queued' => true, 'open_id' => $shownOpen->id, 'open_card' => (string) $shownOpen->summary] : []);
+    }
+
+    /** Ajan bağlamı: cevap bekleyen sorular (soru + doğduğu müşteri mesajı). @return list<string> */
+    public static function pendingQuestionLines(string $phone): array
+    {
+        return array_map(fn ($q) => '  ' . \Illuminate\Support\Carbon::createFromTimestamp($q['at'], 'Europe/Istanbul')->format('d.m H:i') . ' — sorun: «' . mb_strimwidth(preg_replace('/\s+/u', ' ', $q['question']), 0, 200, '…')
+            . '» · müşterinin mesajı: «' . mb_strimwidth($q['source'], 0, 120, '…') . '»', PendingQuestions::all($phone));
+    }
+
+    /** Müşteriye gösterilmiş, çözülmemiş açık kart (sıranın başı; 7 günden eskisi sayılmaz). */
+    public static function shownOpen(string $phone): ?WhatsappPendingExpense
+    {
+        return WhatsappPendingExpense::agentOpen($phone)->where('created_at', '>=', now()->subDays(self::PENDING_DAYS))
+            ->where('extracted', 'like', '%"card_sent":true%')->latest('id')->first();
+    }
+
+    /** Bu numaranın sırada bekleyen önerileri (eskiden yeniye). @return \Illuminate\Support\Collection<int, WhatsappPendingExpense> */
+    public static function queued(string $phone)
+    {
+        // Sıradakinin 7 günü öne geçtiği an başlar (yeniden önerilip yeni kart olur) — beklerken eskimesi onu düşürmesin; üst sınır 30 gün.
+        return WhatsappPendingExpense::where('phone', $phone)->where('status', WhatsappPendingExpense::AGENT_QUEUED)
+            ->where('created_at', '>=', now()->subDays(self::QUEUE_DAYS))->orderBy('id')->get();
+    }
+
+    /**
+     * Açık kart çözüldü (evet / iptal / süresi doldu): sıradaki kayıt GÜNCEL veriyle yeniden denenir (bakiyeler değişmiş olabilir) ve
+     * yeni açık kart olur. Yeniden denemede bulgu çıkarsa o kayıt kapanır, sebebi döner (ajan müşteriye sorar).
+     *
+     * @return array{proposal_id: int, card: string}|array{issues: list<string>, text: string}|null
+     */
+    public static function promote(string $phone): ?array
+    {
+        $next = self::queued($phone)->first();
+        if (! $next || self::shownOpen($phone)) {
+            return null;
+        }
+        $next->update(['status' => WhatsappPendingExpense::AGENT_SUPERSEDED]);
+        $r = self::propose($phone, (array) ($next->extracted['ops'] ?? []), (string) ($next->extracted['source_text'] ?? ''));
+        if (! $r['ok']) {
+            return ['issues' => $r['issues'] ?? [$r['noop'] ?? ''], 'text' => (string) $next->summary];
+        }
+
+        return ['proposal_id' => (int) $r['proposal_id'], 'card' => (string) $r['card']];
     }
 
     /**
@@ -211,8 +276,10 @@ final class AgentProposal
      */
     public static function commitChosen(string $phone, int $proposalId): array
     {
-        $proposal = self::open($phone);
-        if (! $proposal || $proposal->id !== $proposalId) {
+        // Sorusuz kurulan hatırlatma açık kart varken sıraya girmiş olabilir (açık kartı kapatmaz) — id ile, bu numaranın satırı.
+        $proposal = WhatsappPendingExpense::where('phone', $phone)->whereKey($proposalId)
+            ->whereIn('status', [WhatsappPendingExpense::AGENT_OPEN, WhatsappPendingExpense::AGENT_QUEUED])->first();
+        if (! $proposal || ($proposal->status === WhatsappPendingExpense::AGENT_OPEN && self::open($phone)?->id !== $proposalId)) {
             return self::no('Öneri bulunamadı.');
         }
         $r = self::commit($phone, $proposal);
@@ -241,7 +308,7 @@ final class AgentProposal
             $run = DB::transaction(function () use ($phone, $proposal, $x) {
                 // Çift onay emniyeti: öneri satırı kilitli okunur.
                 $locked = WhatsappPendingExpense::whereKey($proposal->id)->lockForUpdate()->first();
-                if (! $locked || $locked->status !== WhatsappPendingExpense::AGENT_OPEN) {
+                if (! $locked || ! in_array($locked->status, [WhatsappPendingExpense::AGENT_OPEN, WhatsappPendingExpense::AGENT_QUEUED], true)) {
                     throw new RuntimeException('Bu öneri zaten işlendi.');
                 }
                 $run = self::apply($phone, (array) $x['ops'], (string) ($x['source_text'] ?? ''));

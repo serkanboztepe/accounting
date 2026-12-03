@@ -140,6 +140,10 @@ final class AgentToolbox
                             ],
                             'required' => ['type'],
                         ]],
+                        'open_card' => ['type' => ['string', 'null'], 'enum' => ['replace', 'separate', null],
+                            'description' => 'Yalnız müşteriye GÖSTERİLMİŞ, cevap bekleyen kart varken (ŞU ANKİ DURUM): replace = bu öneri o kartın düzeltmesi/eki '
+                                . '("tutar 22 değil 25", "imar durumu 8000 de ekle"), kartın yerine geçer · separate = ilgisiz YENİ bir kayıt (başka kişi/iş), '
+                                . 'sıraya girer; açık kart çözülünce sistem kendisi gösterir. Açık kart yoksa boş bırak.'],
                     ],
                     'required' => ['ops'],
                 ],
@@ -245,7 +249,10 @@ final class AgentToolbox
 
     private function propose(array $in): array
     {
-        $r = AgentProposal::propose($this->phone, (array) ($in['ops'] ?? []), $this->rawMessage, store: ! $this->shadow);
+        $remindersOnly = self::newRemindersOnly((array) ($in['ops'] ?? []));
+        // Yeni hatırlatma açık kartı kapatmaz: sorusuz yazılır, açık kart açık kalır (sıraya alınıp hemen kaydedilir).
+        $openCard = $remindersOnly ? 'separate' : (in_array($in['open_card'] ?? null, ['replace', 'separate'], true) ? $in['open_card'] : null);
+        $r = AgentProposal::propose($this->phone, (array) ($in['ops'] ?? []), $this->rawMessage, store: ! $this->shadow, openCard: $openCard);
         if (! $r['ok']) {
             $this->outcome['card'] = null;
             $this->outcome['proposal_id'] = null;
@@ -260,7 +267,7 @@ final class AgentToolbox
             return ['kabul' => true, 'proposal_id' => $r['proposal_id'], 'zaten_gösterildi' => true,
                 'not' => 'Bu kart müşteriye zaten gösterilmişti. Müşteri bu mesajında onay verdiyse şimdi confirm çağır; vermediyse ne dediğini yorumla.'];
         }
-        if (! $this->shadow && self::newRemindersOnly((array) ($in['ops'] ?? []))) {
+        if (! $this->shadow && $remindersOnly) {
             // Yeni hatırlatma sorusuz kurulur (kullanıcı kararı 03.12: "evet" beklenmesin, yanlışsa geri al). Değiştirme kartla kalır.
             $c = AgentProposal::commitChosen($this->phone, (int) $r['proposal_id']);
             if ($c['ok']) {
@@ -276,6 +283,7 @@ final class AgentToolbox
             // Müşteri numaralı soruda tutarı ve kişiyi görüp seçeneği seçti: seçim onaydır, kart gösterilmeden yazılır.
             $c = AgentProposal::commitChosen($this->phone, (int) $r['proposal_id']);
             if ($c['ok']) {
+                $this->resolveQuestions((int) $r['proposal_id']); // numaralı seçim sorunun cevabıdır
                 $this->outcome['card'] = null;
                 $this->outcome['proposal_id'] = null;
                 $this->outcome['confirmed'] = $c['text'];
@@ -283,6 +291,15 @@ final class AgentToolbox
                 return ['kaydedildi' => true, 'müşteriye_giden' => $c['text'],
                     'not' => 'Müşteri numaralı seçenekle onay verdi; sistem kaydetti ve bu metni gönderdi. Ekleyecek önemli bir şey yoksa bir şey yazma.'];
             }
+        }
+        if (! empty($r['queued'])) {
+            // Kart sırası (03.12): yeni kayıt sırada; müşteriye önce bekleyen kart yeniden gösterilir (onay ona bağlanır).
+            $this->outcome['card'] = "📥 Bunu da aldım, sırada. Önce bekleyen kaydı bitirelim:\n\n" . $r['open_card'];
+            $this->outcome['proposal_id'] = (int) $r['open_id'];
+            $this->outcome['silent'] = true; // müşteriye yalnız kodun metni (ajanın "sıraya aldım" cümlesi aynı şeyi tekrarlıyordu)
+
+            return ['sıraya_alındı' => true, 'sıradaki_kart' => $r['card'], 'etki' => $r['effects'],
+                'not' => 'Yeni kayıt sırada; müşteriye bekleyen kart yeniden gösteriliyor. O kart evet/iptal ile çözülünce sistem sıradakini kendisi gösterir. Sen bir şey yazma.'];
         }
         $this->outcome['card'] = $r['card'];
         $this->outcome['proposal_id'] = $r['proposal_id'] ?? null;
@@ -317,9 +334,31 @@ final class AgentToolbox
         if (! $r['ok']) {
             return ['kaydedilmedi' => $r['reason']];
         }
-        $this->outcome['confirmed'] = $r['text'];
+        $this->resolveQuestions((int) ($in['proposal_id'] ?? 0));
+        $next = $this->promoteNext();
+        $this->outcome['confirmed'] = $r['text'] . ($next !== '' ? $next : $this->pendingQuestionLine());
 
-        return ['kaydedildi' => true, 'müşteriye_giden' => $r['text'], 'not' => 'Sistem bu metni gönderdi. Ekleyecek önemli bir şey yoksa bir şey yazma.'];
+        return ['kaydedildi' => true, 'müşteriye_giden' => $this->outcome['confirmed'], 'not' => 'Sistem bu metni gönderdi. Ekleyecek önemli bir şey yoksa bir şey yazma.'];
+    }
+
+    /**
+     * Açık kart çözüldü: sıradaki kayıt güncel veriyle yeniden denenip kart olarak bu cevaba eklenir (03.12). Bulgu çıkarsa o kayıt
+     * kapanır; müşteriye kısa not gider, ajan ayrıntıyı sorar.
+     */
+    private function promoteNext(): string
+    {
+        if ($this->shadow || ($next = AgentProposal::promote($this->phone)) === null) {
+            return '';
+        }
+        if (isset($next['card'])) {
+            $this->outcome['next_proposal_id'] = $next['proposal_id'];
+
+            return "\n\n📋 *Sıradaki kayıt*\n" . $next['card'];
+        }
+        $this->outcome['notes'][] = 'sıradaki kayıt yeniden denenemedi: ' . implode(' ', $next['issues']);
+
+        return "\n\n⚠️ Sırada bekleyen kayıt artık olduğu gibi yazılamıyor (kayıtlar değişmiş): " . mb_strimwidth(preg_replace('/\s+/u', ' ', $next['text']), 0, 160, '…')
+            . "\nYazmamı istiyorsan bir daha yaz.";
     }
 
     private function cancel(array $in): array
@@ -334,9 +373,24 @@ final class AgentToolbox
             return ['soruldu' => true, 'not' => 'Soru müşteriye gidiyor; tur bitti.'];
         }
         if (! $r['ok']) {
+            // Açık kart yok ama bekleyen soruya "boşver / iptal" dendi: soru kapanır (bir daha sorulmaz).
+            if (Ops\PendingQuestions::all($this->phone) !== [] && \App\Services\Whatsapp\ChatAssistant::hasCancel($this->rawMessage)) {
+                Ops\PendingQuestions::clear($this->phone);
+                $this->outcome['cancelled'] = true;
+
+                return ['kapatıldı' => true, 'not' => 'Bekleyen soru kapandı. Müşteriye kısa bir "tamam, yazmadım" de.'];
+            }
+
             return ['kapatılmadı' => $r['reason']];
         }
+        $this->resolveQuestions((int) ($in['proposal_id'] ?? 0));
         $this->outcome['cancelled'] = true;
+        if (($next = $this->promoteNext()) !== '') {
+            // Sıradaki kart: kodun yazdığı metin — ajanın "tamam, yazmadım" cümlesinin altına gider.
+            $this->outcome['card'] = ltrim($next);
+            $this->outcome['proposal_id'] = $this->outcome['next_proposal_id'] ?? null;
+            unset($this->outcome['next_proposal_id']);
+        }
 
         return ['kapatıldı' => true, 'not' => 'Müşteriye kısa bir "tamam, yazmadım" de.'];
     }
@@ -368,8 +422,26 @@ final class AgentToolbox
             $text .= "\n*" . ($i + 1) . '* ' . $option;
         }
         $this->outcome['question'] = $text;
+        if (! $this->shadow) {
+            Ops\PendingQuestions::add($this->phone, $text, $this->rawMessage); // cevaplanmadan başka işe geçilirse unutulmasın (03.12)
+        }
 
         return ['soruldu' => true, 'not' => 'Soru müşteriye gidiyor; tur bitti.'];
+    }
+
+    /** Onaylanan / iptal edilen önerinin tutarları — o tutarlı bekleyen soru çözülmüş sayılır. */
+    private function resolveQuestions(int $proposalId): void
+    {
+        $x = (array) (\App\Models\WhatsappPendingExpense::find($proposalId)?->extracted ?? []);
+        Ops\PendingQuestions::resolveByAmounts($this->phone, [...(array) ($x['numbers'] ?? []), ...(array) ($x['meta']['amounts'] ?? [])]);
+    }
+
+    /** Kayıt bitti, sırada kart yok: cevaplanmamış soru varsa kod yeniden sorar (ajanın hatırlamasına kalmaz). */
+    private function pendingQuestionLine(): string
+    {
+        $q = Ops\PendingQuestions::oldest($this->phone);
+
+        return $q ? "\n\n⏳ Bir de cevap bekleyen sorum var:\n" . $q['question'] : '';
     }
 
     /** Ekstre PDF'i: eski yolla aynı imzalı, 10 dakikalık bağlantı; metni ve bakiyeyi kod yazar. */

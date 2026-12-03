@@ -41,8 +41,8 @@ final class DraftFollowUp
     }
 
     /**
-     * ② Ayrı mesaj gidecek taslaklar (numara başına en yenisi). İlk hatırlatma 30 dk sessizlikten sonra,
-     * ikincisi ertesi gün; kullanıcının son mesajı 23 saatten eskiyse gönderilmez (şablonsuz yazamayız).
+     * ② Ayrı mesaj gidecek taslaklar (numara başına en yenisi): 30 dk sessizlikten sonra bir kez; sonrası sabah listesinde
+     * (DailyAgenda). Kullanıcının son mesajı 23 saatten eskiyse gönderilmez (şablonsuz yazamayız).
      *
      * @return list<WhatsappPendingExpense>
      */
@@ -70,9 +70,8 @@ final class DraftFollowUp
                 if (self::closeIfDuplicate($p)) {
                     continue;
                 }
-                $secondDue = $p->follow_ups === 1 && $p->followed_up_at
-                    && $p->followed_up_at->copy()->setTimezone(self::TIMEZONE)->toDateString() < $local->toDateString();
-                if ($p->follow_ups === 0 || $secondDue) {
+                // Ertesi günkü ikinci ayrı mesaj kalktı (03.12): onay bekleyen kart her sabah 09:00 listesinde sorulur (DailyAgenda, 7 gün).
+                if ($p->follow_ups === 0) {
                     $out[] = $p;
                 }
                 break; // numara başına bir mesaj

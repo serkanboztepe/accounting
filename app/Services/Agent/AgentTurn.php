@@ -83,6 +83,9 @@ class AgentTurn
                 && $toolbox->outcome['question'] === null && $toolbox->outcome['confirmed'] === null) {
                 AgentProposal::markSent((int) $toolbox->outcome['proposal_id']); // kart bu cevapla gidiyor
             }
+            if (! empty($toolbox->outcome['next_proposal_id']) && $handover === null) {
+                AgentProposal::markSent((int) $toolbox->outcome['next_proposal_id']); // onay metninin altında sıradaki kart gidiyor
+            }
             Cache::forget(self::breakerKey($phone));
             if ($toolbox->outcome['confirmed'] !== null) {
                 Cache::forget($mediaKey); // belgenin işi bitti
@@ -115,6 +118,9 @@ class AgentTurn
         }
         $agentText = trim($agentText);
         $fixed = $outcome['confirmed'] ?? $outcome['question'] ?? $outcome['card'] ?? null;
+        if ($fixed !== null && ! empty($outcome['silent'])) {
+            return [$fixed]; // kodun metni yeterli (ör. kart sıraya alındı) — ajanın cümlesi aynı şeyi tekrarlamasın
+        }
         if ($fixed === null) {
             // Bu turda kayıt olmadı: "kaydettim" denemez (kod kilidi; talimata bırakılmaz). "Zaten kaydedildi" gibi geçmişi anlatan cümle serbest.
             if (empty($outcome['remembered']) && preg_match('/(?<!\p{L})(kaydettim|kaydedildi|yazdım|sildim|düzelttim|işledim|ekledim)(?!\p{L})|✅/ui', $agentText)

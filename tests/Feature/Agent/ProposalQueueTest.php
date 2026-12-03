@@ -1,0 +1,234 @@
+<?php
+
+namespace Tests\Feature\Agent;
+
+use App\Models\Party;
+use App\Models\PartyLedgerEntry;
+use App\Models\Reminder;
+use App\Models\WhatsappPendingExpense;
+use App\Services\Agent\AgentToolbox;
+use App\Services\Agent\Ops\AgentProposal;
+use App\Support\DailyAgenda;
+use App\Support\ModuleProfiles;
+use App\Support\PartyStatement;
+use App\Support\Phone;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Carbon;
+use Tests\TestCase;
+
+/**
+ * Kart sırası (kullanıcı kararı 03.12, Tok): gösterilmiş kart cevap beklerken gelen ilgisiz yeni kayıt eskisini kapatmaz, sıraya girer;
+ * açık kart evet/iptal ile çözülünce sıradaki güncel veriyle gösterilir. Düzeltme eskisinin yerine geçer. Ajan hangisi olduğunu
+ * söylemezse karar tahmin edilmez. Unutulan kart her sabah 09:00 listesinde 7 gün sorulur.
+ */
+class ProposalQueueTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private const PHONE = '905558880088';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['modules' => ModuleProfiles::resolve('trade', ['smart_assistant' => true]), 'app.profile' => 'trade']);
+        $this->at('2026-11-28 17:30');
+        WhatsappPendingExpense::where('phone', self::PHONE)->update(['status' => 'superseded']);
+        WhatsappPendingExpense::whereIn('status', [WhatsappPendingExpense::AGENT_OPEN, WhatsappPendingExpense::AGENT_QUEUED, 'awaiting_confirmation'])
+            ->update(['status' => 'superseded']); // yerel eski kartlar sabah listesine karışmasın (geri alınır)
+        Reminder::where('tracked', true)->update(['status' => 'cancelled']);
+    }
+
+    private function at(string $istanbul): void
+    {
+        $this->travelTo(Carbon::parse($istanbul, 'Europe/Istanbul')->setTimezone(config('app.timezone')));
+    }
+
+    private function tool(string $raw, string $name, array $input): array
+    {
+        $tb = new AgentToolbox(self::PHONE, $raw);
+        $res = $tb->run($name, $input);
+
+        return [$res, $tb->outcome];
+    }
+
+    private function purchase(Party $p, float $amount, string $what): array
+    {
+        return [['type' => 'record', 'entry' => ['kind' => 'purchase', 'party_id' => $p->id, 'amount' => $amount, 'paid' => false, 'description' => $what]]];
+    }
+
+    /** Kart A gösterildi, cevap bekliyor. */
+    private function openCard(Party $engin): int
+    {
+        [$res, $out] = $this->tool('Engin makina 1,5 gün çalıştı', 'propose', ['ops' => $this->purchase($engin, 22500, 'Ekskavatör 1,5 gün')]);
+        $this->assertTrue($res['kabul'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+        AgentProposal::markSent($out['proposal_id']);
+
+        return (int) $out['proposal_id'];
+    }
+
+    private function balance(Party $p): float
+    {
+        return round((float) PartyStatement::build($p)['balance'], 2);
+    }
+
+    public function test_unrelated_new_record_waits_in_line_and_comes_after_yes(): void
+    {
+        $engin = Party::create(['name' => 'Sıra Testi Engin']);
+        $ugur = Party::create(['name' => 'Sıra Testi Uğur']);
+        $a = $this->openCard($engin);
+
+        // Ajan "hangisi" demeden önerirse tahmin edilmez.
+        [$res] = $this->tool('Uğur 30.000 ödedi', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'collection', 'party_id' => $ugur->id, 'amount' => 30000]]]]);
+        $this->assertStringContainsString('open_card', implode(' ', $res['bulgular'] ?? []));
+
+        [$res, $out] = $this->tool('Uğur 30.000 ödedi', 'propose', ['open_card' => 'separate',
+            'ops' => [['type' => 'record', 'entry' => ['kind' => 'collection', 'party_id' => $ugur->id, 'amount' => 30000]]]]);
+        $this->assertTrue($res['sıraya_alındı'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+        $this->assertStringStartsWith('📥 Bunu da aldım, sırada. Önce bekleyen kaydı bitirelim:', $out['card']);
+        $this->assertStringContainsString('22.500', $out['card']);
+        $this->assertSame($a, $out['proposal_id'], 'onay bekleyen kart A');
+        $this->assertSame(WhatsappPendingExpense::AGENT_OPEN, WhatsappPendingExpense::find($a)->status, 'A kapanmadı');
+        AgentProposal::markSent($out['proposal_id']);
+
+        [$res, $out] = $this->tool('Evet', 'confirm', ['proposal_id' => $a]);
+        $this->assertTrue($res['kaydedildi'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+        $this->assertSame(-22500.0, $this->balance($engin));
+        $this->assertStringContainsString('📋 *Sıradaki kayıt*', $out['confirmed']);
+        $this->assertStringContainsString('30.000', $out['confirmed']);
+        $this->assertNotEmpty($out['next_proposal_id']);
+        AgentProposal::markSent($out['next_proposal_id']);
+
+        $this->tool('Evet', 'confirm', ['proposal_id' => $out['next_proposal_id']]);
+        $this->assertSame(-30000.0, $this->balance($ugur));
+    }
+
+    public function test_correction_replaces_the_open_card(): void
+    {
+        $engin = Party::create(['name' => 'Sıra Testi Düzeltme']);
+        $a = $this->openCard($engin);
+
+        [$res, $out] = $this->tool('tutar 25 bin olacak', 'propose', ['open_card' => 'replace', 'ops' => $this->purchase($engin, 25000, 'Ekskavatör 1,5 gün')]);
+        $this->assertTrue($res['kabul'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+        $this->assertSame(WhatsappPendingExpense::AGENT_SUPERSEDED, WhatsappPendingExpense::find($a)->status);
+        $this->assertSame(0, AgentProposal::queued(self::PHONE)->count());
+        $this->assertStringContainsString('25.000', $out['card']);
+    }
+
+    public function test_cancel_brings_the_next_card_and_stale_next_closes_safely(): void
+    {
+        $engin = Party::create(['name' => 'Sıra Testi İptal']);
+        $ugur = Party::create(['name' => 'Sıra Testi Sonraki']);
+        $a = $this->openCard($engin);
+        $this->tool('Uğur 5000 malzeme', 'propose', ['open_card' => 'separate', 'ops' => $this->purchase($ugur, 5000, 'Malzeme')]);
+
+        [, $out] = $this->tool('iptal', 'cancel', ['proposal_id' => $a]);
+        $this->assertTrue($out['cancelled']);
+        $this->assertStringContainsString('Sıradaki kayıt', $out['card']);
+        $this->assertStringContainsString('5.000', $out['card']);
+        $this->assertSame(0, PartyLedgerEntry::where('party_id', $engin->id)->count(), 'iptal edilen yazılmadı');
+
+        // Sıradaki yeniden denendiğinde artık yazılamıyorsa (kişi silindi) kapanır, müşteriye not gider.
+        $b = $this->openCard($engin);
+        $gone = Party::create(['name' => 'Sıra Testi Silinecek']);
+        $this->tool('x', 'propose', ['open_card' => 'separate', 'ops' => $this->purchase($gone, 7000, 'Malzeme')]);
+        $gone->delete();
+        [, $out] = $this->tool('Evet', 'confirm', ['proposal_id' => $b]);
+        $this->assertStringContainsString('Sırada bekleyen kayıt artık olduğu gibi yazılamıyor', $out['confirmed']);
+        $this->assertSame(0, AgentProposal::queued(self::PHONE)->count());
+    }
+
+    public function test_new_reminder_does_not_close_the_open_card(): void
+    {
+        $engin = Party::create(['name' => 'Sıra Testi Hatırlatma']);
+        $a = $this->openCard($engin);
+
+        [$res, $out] = $this->tool('yarın Fuat a taslak', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'reminder',
+            'description' => 'Fuat taslak', 'event_date' => '2026-11-29']]]]);
+        $this->assertTrue($res['kaydedildi'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+        $this->assertStringContainsString('Kurdum', $out['confirmed']);
+        $this->assertSame(WhatsappPendingExpense::AGENT_OPEN, WhatsappPendingExpense::find($a)->status, 'kart açık kaldı');
+    }
+
+    public function test_forgotten_card_is_asked_every_morning_for_seven_days(): void
+    {
+        $engin = Party::create(['name' => 'Sıra Testi Sabah']);
+        $ugur = Party::create(['name' => 'Sıra Testi Sabah Sıradaki']);
+        $a = $this->openCard($engin);
+        $this->tool('Uğur 5000 malzeme', 'propose', ['open_card' => 'separate', 'ops' => $this->purchase($ugur, 5000, 'Malzeme')]);
+
+        $this->at('2026-11-29 09:00');
+        $text = DailyAgenda::build(Carbon::parse('2026-11-29', 'Europe/Istanbul'))[self::PHONE] ?? '';
+        $this->assertStringStartsWith('⏳ *Onay bekleyen kayıt* (28 Kasım\'den beri)', $text, 'iş listesi yokken yalnız bekleyen kart');
+        $this->assertStringContainsString('22.500', $text);
+        $this->assertStringContainsString('Kaydetmem için *evet*, gerek yoksa *iptal* yaz.', $text);
+        $this->assertStringContainsString('Sırada 1 kayıt daha var.', $text);
+        $this->assertStringNotContainsString('Kaydedeyim mi', $text);
+
+        DailyAgenda::consume(Carbon::parse('2026-11-29', 'Europe/Istanbul'));
+        $this->at('2026-11-29 09:20');
+        [$res] = $this->tool('Evet', 'confirm', ['proposal_id' => $a]); // listeden sonra "evet" ona bağlanır
+        $this->assertTrue($res['kaydedildi'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+    }
+
+    public function test_card_drops_after_seven_days_and_next_moves_up(): void
+    {
+        $engin = Party::create(['name' => 'Sıra Testi Yedi Gün']);
+        $ugur = Party::create(['name' => 'Sıra Testi Yedi Gün Sıradaki']);
+        $a = $this->openCard($engin);
+        $this->tool('Uğur 5000 malzeme', 'propose', ['open_card' => 'separate', 'ops' => $this->purchase($ugur, 5000, 'Malzeme')]);
+
+        $this->assertStringContainsString('Son kez soruyorum', DailyAgenda::build(Carbon::parse('2026-12-05', 'Europe/Istanbul'))[self::PHONE] ?? '');
+
+        $this->at('2026-12-06 09:00');
+        DailyAgenda::consume(Carbon::parse('2026-12-06', 'Europe/Istanbul'));
+        $this->assertSame(WhatsappPendingExpense::AGENT_SUPERSEDED, WhatsappPendingExpense::find($a)->status, '7 günden sonra düştü');
+        $this->assertSame(0, PartyLedgerEntry::where('party_id', $engin->id)->count(), 'yazılmadı');
+
+        $this->at('2026-12-07 09:00');
+        $text = DailyAgenda::build(Carbon::parse('2026-12-07', 'Europe/Istanbul'))[self::PHONE] ?? '';
+        $this->assertStringContainsString('5.000', $text, 'sıradaki öne geçti');
+    }
+
+    /** 03.12 denemesi: "demirin stoğunu tutayım mı?" sorusuna cevap yerine başka kayıt geldi, o bitince demir unutuldu. */
+    public function test_unanswered_question_is_asked_again_after_another_record(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $kemal = Party::create(['name' => 'Soru Testi Kemal']);
+        $riza = Party::create(['name' => 'Soru Testi Rıza']);
+        $this->tool("Kemal'den 10.000 TL demir aldım", 'ask', ['question' => "Kemal'den 10.000 ₺ demir — stoğunu tutayım mı?", 'options' => ['Evet', 'Hayır']]);
+        $this->assertStringContainsString('CEVAP BEKLEYEN SORULARIN', \App\Services\Agent\AgentContext::state(self::PHONE));
+
+        [, $out] = $this->tool("Rıza'ya 5 sefer nakliye 5000", 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $riza->id, 'amount' => 5000, 'paid' => false, 'description' => 'Nakliye']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringContainsString('⏳ Bir de cevap bekleyen sorum var:', $out['confirmed'], 'kod yeniden sordu');
+        $this->assertStringContainsString('demir', $out['confirmed']);
+
+        // Cevap: "2" (tutarsız) → aynı işin devamı; 10.000'lik alış onaylanınca soru kapanır.
+        [, $out] = $this->tool('2', 'propose', ['ops' => $this->purchase($kemal, 10000, 'Demir')]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringNotContainsString('cevap bekleyen sorum', $out['confirmed']);
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::all(self::PHONE));
+    }
+
+    public function test_customer_drops_a_pending_question(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $this->tool("Kemal'den 10.000 TL demir aldım", 'ask', ['question' => 'Stoğunu tutayım mı?']);
+        [$res, $out] = $this->tool('boşver iptal', 'cancel', ['proposal_id' => 0]);
+        $this->assertTrue($res['kapatıldı'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::all(self::PHONE));
+    }
+
+    public function test_queued_note_goes_alone_without_agent_sentence(): void
+    {
+        $this->assertSame(['📥 Bunu da aldım'], \App\Services\Agent\AgentTurn::replies('Rıza\'yı sıraya aldım, önce Kemal kartını cevapla.',
+            ['card' => '📥 Bunu da aldım', 'silent' => true, 'confirmed' => null, 'question' => null]));
+    }
+
+    public function test_nothing_waiting_sends_nothing(): void
+    {
+        $this->assertArrayNotHasKey(self::PHONE, DailyAgenda::build(Carbon::parse('2026-11-29', 'Europe/Istanbul')));
+    }
+}
