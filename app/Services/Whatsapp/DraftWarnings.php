@@ -125,6 +125,13 @@ final class DraftWarnings
         if (empty($d['party_id']) || ($type = self::ledgerType($d['kind'] ?? null)) === null) {
             return null;
         }
+        // Satış / alış (iş, mal): yalnız AYNI GÜN ve açıklaması benzeyen kayıt (03.12 — Tok'ta her gün aynı ücretli ekskavatör günü,
+        // Yıldız'da aynı karttaki iki ayrı 10.000'lik iş "iki kez olmasın?" diyordu). Ödeme/tahsilat aşağıda eskisi gibi ±3 gün.
+        if (in_array($type, [PartyLedgerEntry::TYPE_SALE, PartyLedgerEntry::TYPE_PURCHASE], true)) {
+            return PartyLedgerEntry::where('party_id', $d['party_id'])->where('type', $type)->whereDate('entry_date', self::date($d)->toDateString())
+                ->get(['id', 'entry_date', 'amount', 'description'])
+                ->first(fn ($e) => self::same($amount, $e->amount) && self::similarText((string) ($d['description'] ?? ''), (string) $e->description));
+        }
         // Çek numaraları farklıysa ayrı ödeme (21.10: aynı tutarlı ikinci çek sayfası "iki kez olmasın?" uyarısı aldı).
         $numbers = array_filter(array_map(fn ($c) => is_array($c) ? trim((string) ($c['number'] ?? '')) : '', (array) ($d['checks'] ?? [])));
 
@@ -132,6 +139,23 @@ final class DraftWarnings
             ->with('checks:id,party_ledger_entry_id,check_number')
             ->get(['id', 'entry_date', 'amount', 'description'])->first(fn ($e) => self::same($amount, $e->amount)
                 && ($numbers === [] || $e->checks->isEmpty() || array_intersect($numbers, $e->checks->pluck('check_number')->all()) !== []));
+    }
+
+    /**
+     * Aynı iş mi: açıklamalardan biri boşsa (tutar + gün yeter) ya da kelimelerin çoğu ortaksa (kısa olanın en az %60'ı).
+     * "EKB Dilek Yıldırım" ↔ "Taner Emrah Köse EKB" farklı; "Kum nakliyesi 1 sefer" ↔ "1 sefer kum nakliyesi" aynı.
+     */
+    private static function similarText(string $a, string $b): bool
+    {
+        $words = fn (string $s) => array_values(array_unique(array_filter(
+            preg_split('/[^\p{L}]+/u', mb_strtolower(strtr($s, ['İ' => 'i', 'I' => 'ı']), 'UTF-8')) ?: [],
+            fn ($w) => mb_strlen($w) >= 3)));
+        [$x, $y] = [$words($a), $words($b)];
+        if ($x === [] || $y === []) {
+            return true;
+        }
+
+        return count(array_intersect($x, $y)) / min(count($x), count($y)) >= 0.6;
     }
 
     private static function unusual(array $d, float $amount): ?string

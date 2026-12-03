@@ -146,13 +146,26 @@ class WhatsappWebhookController extends Controller
             // Fotoğraf sıraya alınır (firma 7, 21.10: 3 çek sayfası birden atıldı → ikisine "tekrar gönder" dendi): önceki iş bitince
             // aynı istek arka planda işlenir, cevap ayrı mesaj gider. Yazı mesajı eskisi gibi (tekrar gönder) — sırası önemli olabilir.
             if ($numMedia > 0 && ! $request->attributes->get('queued')) {
+                // "Bunu da aldım" yalnız sıraya giren İLK belgeye (03.12 Yıldız: 5 PDF birden → 4 kez aynı mesaj gitti).
+                $first = collect($this->photoQueue($phone))->every(fn ($i) => ! empty($i['_text']));
                 $this->enqueuePhoto($request, $phone);
                 $this->scheduleDrain($phone);
+                if (! $first) {
+                    return response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, ['Content-Type' => 'text/xml']);
+                }
                 // Birlikte gönderilen sözleşme sayfası öncekiyle birleşebilir — "sırayla" demek yanıltıyordu (22.10 Kamuran).
                 $busy = '📷 Bunu da aldım, bakıyorum.';
                 $this->logMessage($phone, 'out', $busy, false); // gelen mesaj sırası gelince kaydedilir
 
                 return $this->twiml($busy);
+            }
+            if (! $request->attributes->get('queued')) {
+                // Yazı da sıraya (03.12 Yıldız: fotoğrafın hemen ardından yazılan açıklamaya "tekrar gönderir misin?" deniyordu — iki kez).
+                // Sırası korunur (önceki belgeden sonra işlenir); açık kart beklemez — çoğu zaman o kartın cevabıdır. Cevap sırası gelince gider.
+                $this->enqueuePhoto($request, $phone, text: true);
+                $this->scheduleDrain($phone);
+
+                return response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, ['Content-Type' => 'text/xml']);
             }
             $this->logMessage($phone, 'in', $body, $numMedia > 0);
             $busy = '⏳ Bir önceki mesajını hâlâ işliyorum. Bu mesajı birkaç saniye sonra tekrar gönderir misin?';
@@ -217,7 +230,7 @@ class WhatsappWebhookController extends Controller
 
             $incoming?->update(['kind' => $this->inboundKind]);
             // Sırada fotoğraf varken açık kartın altına (21.10: kullanıcı diğer fotoğrafları bekledi, sıranın cevabını beklediğini anlamadı).
-            if ($this->replies !== [] && ($waiting = count($this->photoQueue($phone))) > 0
+            if ($this->replies !== [] && ($waiting = collect($this->photoQueue($phone))->filter(fn ($i) => empty($i['_text']))->count()) > 0
                 && WhatsappPendingExpense::where('phone', $phone)->where('status', 'awaiting_confirmation')->exists()) {
                 $last = array_key_last($this->replies);
                 $line = "\n📷 Sırada {$waiting} fotoğraf var — bunu bitirince geçeceğim.";
@@ -593,10 +606,10 @@ class WhatsappWebhookController extends Controller
     }
 
     /** $reread: aynı fotoğraf sıranın BAŞINA, ikinci okuma olarak (aynı mesaj kimliği "çift mesaj" sayılmasın). */
-    private function enqueuePhoto(Request $request, string $phone, bool $reread = false): void
+    private function enqueuePhoto(Request $request, string $phone, bool $reread = false, bool $text = false): void
     {
         $item = $reread ? ['_reread' => 1, 'MessageSid' => $request->input('MessageSid', '') . '-r'] + $request->all()
-            : ['_queued_at' => microtime(true)] + $request->all(); // birlikte gönderilen sayfalar (çok sayfalı sözleşme) tanınsın
+            : ['_queued_at' => microtime(true)] + ($text ? ['_text' => 1] : []) + $request->all(); // birlikte gönderilen sayfalar (çok sayfalı sözleşme) tanınsın
         Cache::lock($this->photoQueueKey($phone) . ':w', 5)->block(5, function () use ($item, $phone, $reread) {
             $queue = $this->photoQueue($phone);
             Cache::put($this->photoQueueKey($phone), $reread ? [$item, ...$queue] : [...$queue, $item], now()->addDay());
@@ -637,7 +650,7 @@ class WhatsappWebhookController extends Controller
             $take = $keep = [];
             foreach ($this->photoQueue($phone) as $item) {
                 $at = (float) ($item['_queued_at'] ?? 0);
-                $near = empty($item['_reread']) && empty($item['_separate']) && $at >= $start - 1 && $at <= $start + 40 && count($take) < 4;
+                $near = empty($item['_reread']) && empty($item['_separate']) && empty($item['_text']) && $at >= $start - 1 && $at <= $start + 40 && count($take) < 4;
                 $near ? $take[] = $item : $keep[] = $item;
             }
             $keep === [] ? Cache::forget($this->photoQueueKey($phone)) : Cache::put($this->photoQueueKey($phone), $keep, now()->addDay());
@@ -729,10 +742,12 @@ class WhatsappWebhookController extends Controller
                 for ($i = 0; $i < 20; $i++) {
                     try {
                         // Açık kart varken sıradaki foto bekler — belgeden gelen ANLAŞMA kartı hariç (sıradaki sayfa onun devamı olabilir, 22.10).
-                        $item = Cache::lock($lockName, 360)->block(300, fn () => ($open = WhatsappPendingExpense::where('phone', $phone)
+                        // Sıradaki yazı (meşgulken gelen açıklama) açık kartı beklemez — çoğu zaman o kartın cevabıdır.
+                        $item = Cache::lock($lockName, 360)->block(300, fn () => ! empty(($this->photoQueue($phone)[0] ?? [])['_text']) ? $this->popPhoto($phone)
+                            : (($open = WhatsappPendingExpense::where('phone', $phone)
                             ->whereIn('status', ['awaiting_confirmation', WhatsappPendingExpense::AGENT_OPEN])->where('updated_at', '>=', now()->subMinutes(30))->latest('updated_at')->first())
                             && ! ($this->isDocumentAgreementCard($open) && empty(($this->photoQueue($phone)[0] ?? [])['_separate']))
-                            ? null : $this->popPhoto($phone));
+                            ? null : $this->popPhoto($phone)));
                     } catch (LockTimeoutException) {
                         return;
                     }
@@ -746,7 +761,7 @@ class WhatsappWebhookController extends Controller
                     $controller = app()->make(self::class);
                     app()->call([$controller, '__invoke'], ['request' => $request]);
                     foreach ($controller->replies as $n => $reply) {
-                        if ($n === 0 && empty($item['_reread'])) {
+                        if ($n === 0 && empty($item['_reread']) && empty($item['_text'])) {
                             $reply = is_array($reply) ? ['📷 *Sıradaki fotoğraf*' . "\n" . $reply[0], $reply[1] ?? null] : '📷 *Sıradaki fotoğraf*' . "\n" . $reply;
                         }
                         $this->deliver($phone, $reply, log: false); // konuşma kaydını iç işlem yazdı

@@ -123,21 +123,27 @@ class WhatsappSafetyTest extends TestCase
         $this->assertStringContainsString('Güvenlik Testi Tekrar', $this->text($this->send('Güvenlik testi tekrar 5000', 'SM' . uniqid())));
     }
 
-    /** C: bir önceki mesaj işlenirken (kilit dolu) kilitsiz devam edilmez. */
+    /**
+     * C: bir önceki mesaj işlenirken (kilit dolu) kilitsiz devam edilmez. 03.12'den beri yazı "tekrar gönder" yerine sıraya girer:
+     * istek cevabında işlenmez (kart yok), kilit boşalınca sırayla ve bir kez işlenir.
+     */
     public function test_busy_lock_does_not_process_message(): void
     {
         $this->ai($this->purchase(Party::create(['name' => 'Güvenlik Testi Kilit'])));
-        $lock = Cache::lock(Tenancy::key('wa-msg:' . Phone::normalize(self::PHONE)), 60);
+        config(['services.whatsapp.from' => '+14786665916']);
+        $lock = Cache::lock(Tenancy::key('wa-msg:' . Phone::normalize(self::PHONE)), 1); // önceki mesaj 1 sn daha sürüyor
         $this->assertTrue($lock->get());
         $before = WhatsappPendingExpense::count();
+        \App\Http\Controllers\WhatsappWebhookController::$lockWait = 0;
         try {
             $reply = $this->text($this->send('Güvenlik testi kilit 5000'));
         } finally {
-            $lock->release();
+            \App\Http\Controllers\WhatsappWebhookController::$lockWait = 12;
         }
 
-        $this->assertStringContainsString('hâlâ işliyorum', $reply);
-        $this->assertSame($before, WhatsappPendingExpense::count());
+        $this->assertStringNotContainsString('Güvenlik Testi Kilit', $reply, 'kilit doluyken işlenmedi');
+        $this->assertStringNotContainsString('hâlâ işliyorum', $reply);
+        $this->assertSame($before + 1, WhatsappPendingExpense::count(), 'kilit boşalınca bir kez işlendi');
     }
 
     /** F: tanınmayan tür gider olmaz; H: olmayan proje/cari numarası boşalır. */

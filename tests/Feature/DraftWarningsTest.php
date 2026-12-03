@@ -50,6 +50,24 @@ class DraftWarningsTest extends TestCase
         $this->assertSame([], DraftWarnings::for(['kind' => 'payment', 'amount' => 5500, 'party_id' => $p->id, 'date' => $this->day]), 'farklı tutar');
     }
 
+    /**
+     * 03.12: Tok'ta her gün aynı ücretli ekskavatör günü, Yıldız'da aynı karttaki iki ayrı 10.000'lik iş "iki kez olmasın?" diyordu.
+     * Satış/alışta yalnız AYNI GÜN ve açıklaması benzeyen kayıt uyarı alır.
+     */
+    public function test_sale_and_purchase_duplicate_needs_same_day_and_similar_work(): void
+    {
+        $p = Party::create(['name' => 'Uyarı Testi Ekskavatör']);
+        $next = \Illuminate\Support\Carbon::parse($this->day)->addDay()->toDateString();
+        PartyLedgerEntry::create(['party_id' => $p->id, 'type' => 'alis', 'amount' => 15000, 'entry_date' => $this->day, 'description' => 'Ekskavatör çalışması 1 gün - Murat Yurt']);
+        PartyLedgerEntry::create(['party_id' => $p->id, 'type' => 'satis', 'amount' => 10000, 'entry_date' => $this->day, 'description' => 'EKB Dilek Yıldırım']);
+        $purchase = ['kind' => 'purchase', 'amount' => 15000, 'party_id' => $p->id];
+
+        $this->assertSame([], DraftWarnings::for($purchase + ['date' => $next, 'description' => 'Ekskavatör çalışması 1 gün - Murat Yurt']), 'ertesi günün işi');
+        $this->assertNotEmpty(DraftWarnings::for($purchase + ['date' => $this->day, 'description' => 'Murat Yurt ekskavatör çalışması']), 'aynı gün aynı iş');
+        $this->assertSame([], DraftWarnings::for(['kind' => 'sale', 'amount' => 10000, 'party_id' => $p->id, 'date' => $this->day,
+            'description' => 'Taner Emrah Köse EKB']), 'aynı gün farklı iş');
+    }
+
     public function test_unusual_till_amount_extra_zero(): void
     {
         $branch = Project::create(['name' => 'Uyarı Testi Şube', 'status' => 'active']);

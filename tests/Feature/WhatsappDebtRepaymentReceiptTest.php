@@ -340,6 +340,51 @@ class WhatsappDebtRepaymentReceiptTest extends TestCase
             ->where('direction', 'in')->where('created_at', '>=', now()->subMinute())->count(), 'gelen mesaj bir kez kaydedilir');
     }
 
+    /** 03.12 Yıldız: fotoğrafın hemen ardından yazılan açıklamaya "tekrar gönderir misin?" deniyordu. Yazı da sıraya girer, sonra işlenir. */
+    public function test_text_while_busy_is_queued_not_rejected(): void
+    {
+        $this->fakeAi($this->entry(['kind' => ExpenseExtractor::KIND_EXPENSE, 'amount' => 640, 'description' => 'Sıradaki yazı gideri', 'paid' => true]));
+        $lockName = \App\Tenancy\Tenancy::key('wa-msg:' . \App\Support\Phone::normalize(self::PHONE));
+        config(['services.whatsapp.from' => '+14786665916']);
+        \Illuminate\Support\Facades\Cache::lock($lockName, 1)->get(); // önceki mesaj 1 sn daha sürüyor
+        \App\Http\Controllers\WhatsappWebhookController::$lockWait = 0;
+        try {
+            $reply = $this->send('640 lira yemek verdim', ['MessageSid' => 'SMTEXTBUSY1']);
+        } finally {
+            \App\Http\Controllers\WhatsappWebhookController::$lockWait = 12;
+        }
+
+        $this->assertStringNotContainsString('tekrar gönder', $reply);
+        $this->assertSame('Sıradaki yazı gideri', WhatsappPendingExpense::where('phone', self::PHONE)->latest('id')->first()?->extracted['description']);
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'Messages.json') && str_contains((string) ($r['Body'] ?? ''), '640')
+            && ! str_contains((string) ($r['Body'] ?? ''), 'Sıradaki fotoğraf'));
+        $this->assertSame(1, \App\Models\WhatsappMessage::where('phone', \App\Support\Phone::normalize(self::PHONE))
+            ->where('direction', 'in')->where('body', '640 lira yemek verdim')->count(), 'gelen yazı bir kez kaydedilir');
+    }
+
+    /** 03.12 Yıldız: 5 PDF birden → 4 kez "Bunu da aldım". Yalnız sıraya giren ilk belgeye söylenir. */
+    public function test_only_first_queued_document_gets_the_busy_note(): void
+    {
+        $phone = \App\Support\Phone::normalize(self::PHONE);
+        $this->fakeAi(
+            $this->entry(['kind' => ExpenseExtractor::KIND_EXPENSE, 'amount' => 110, 'description' => 'Kuyruk fişi 1', 'paid' => true]),
+            $this->entry(['kind' => ExpenseExtractor::KIND_EXPENSE, 'amount' => 120, 'description' => 'Kuyruk fişi 2', 'paid' => true]),
+        );
+        config(['services.whatsapp.from' => '+14786665916', 'agent.page_wait' => 0]);
+        \Illuminate\Support\Facades\Cache::lock(\App\Tenancy\Tenancy::key('wa-msg:' . $phone), 1)->get();
+        \Illuminate\Support\Facades\Cache::put(\App\Tenancy\Tenancy::key('wa-photo-busy:' . $phone), true, now()->addMinute());
+        \Illuminate\Support\Facades\Cache::put(\App\Tenancy\Tenancy::key('wa-photo-queue:' . $phone),
+            [['_queued_at' => microtime(true), 'From' => self::PHONE, 'Body' => '', 'NumMedia' => 1, 'MediaUrl0' => 'https://api.twilio.com/media/MEQ1',
+                'MediaContentType0' => 'application/pdf', 'MessageSid' => 'MMQUEUE1']], now()->addDay());
+        try {
+            $reply = $this->send('', ['NumMedia' => 1, 'MediaUrl0' => 'https://api.twilio.com/media/MEQ2', 'MediaContentType0' => 'application/pdf', 'MessageSid' => 'MMQUEUE2']);
+        } finally {
+            \Illuminate\Support\Facades\Cache::forget(\App\Tenancy\Tenancy::key('wa-photo-busy:' . $phone));
+        }
+
+        $this->assertStringNotContainsString('Bunu da aldım', $reply);
+    }
+
     /**
      * Firma 7, 22.10 11:16: tek fotoğraf, okuma uzun sürdü, AYNI mesaj (aynı MessageSid) ikinci kez geldi → "yeni fotoğraf" sanılıp
      * sıraya alındı ("Fotoğrafı aldım…" + "Sırada 1 fotoğraf var"). İşlenmekte olan mesajın tekrarı sessizce atlanır.
