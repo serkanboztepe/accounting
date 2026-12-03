@@ -3732,7 +3732,7 @@ class WhatsappWebhookController extends Controller
         }
 
         $reminder = Reminders::fromDraft($d, $pending->phone);
-        if (! $reminder->next_fire_at) {
+        if (! Reminders::schedulable($reminder)) {
             return '❓ Bu zaman geçmiş görünüyor. Ne zaman hatırlatayım?';
         }
 
@@ -3747,6 +3747,10 @@ class WhatsappWebhookController extends Controller
 
         $reminder->save();
         $pending->update(['status' => 'confirmed']);
+
+        if ($reminder->tracked) {
+            return Reminders::savedText($reminder); // sorusuz kurulan (ajan): kart yok, ne kurulduğu tek bakışta
+        }
 
         return '✅ Tamam, hatırlatacağım: ' . $reminder->text
             . "\n⏰ İlk hatırlatma: " . Reminders::when($reminder->next_fire_at)

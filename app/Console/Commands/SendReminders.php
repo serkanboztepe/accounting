@@ -44,6 +44,11 @@ class SendReminders extends Command
 
         $sentNow = [];
         foreach ($due as $reminder) {
+            // Yapılacaklar (03.12): saatsiz takip edilen işin "bir gün önce / o gün" haberi 09:00 sabah listesinde gider (alerts:morning
+            // tüketir). Liste o saatte işlemediyse (iş çalışmadı) 30 dk sonra burada tek tek gider — kayıp olmasın.
+            if ($reminder->morningHandled() && $reminder->next_fire_at->gt(now()->subMinutes(30))) {
+                continue;
+            }
             // K5+K6: gün hatırlatmaları sıraya — aynı kişiye bu turda ikincisi ya da cevaplanmamış sorunun üstüne gitmez
             // (en geç 1 saat sonra ya da kişi cevap verince sıradaki). Saatli alarmlar bekletilmez.
             $queued = ! $reminder->is_alarm && empty($reminder->event_time);

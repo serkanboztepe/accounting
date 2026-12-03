@@ -454,6 +454,22 @@ final class OperationAdapter
         return self::finish($d, $phone, $issues);
     }
 
+    /**
+     * Yeni hatırlatma "bitti" denene kadar takip edilir mi (kullanıcı kararı 03.12). Hariç: her gün tekrar eden (yarın yenisi gelir),
+     * tutarlı (düzenli gider — kendi akışı var) ve maaş (maaş takibi zaten "ödendi" bekliyor; iki kez sorulmasın).
+     */
+    private static function tracksUntilDone(array $d): bool
+    {
+        if (($d['repeat'] ?? null) === 'daily' || (float) ($d['amount'] ?? 0) > 0) {
+            return false;
+        }
+        if (mb_stripos((string) ($d['description'] ?? ''), 'maaş') !== false) {
+            return false;
+        }
+
+        return ! (! empty($d['party_id']) && Party::whereKey((int) $d['party_id'])->where('is_employee', true)->exists());
+    }
+
     /** Eski taslak ailesi: son hazırlık + kapılar (bulgu) + kart (o ailenin kendi özeti). */
     private static function finish(array $d, string $phone, array $issues = []): array
     {
@@ -466,12 +482,13 @@ final class OperationAdapter
             $target = \App\Support\Reminders::target($d, $phone);
             if (! $target) {
                 $d['updates_reminder_id'] = null;
+                $d['tracked'] = self::tracksUntilDone($d); // yeni hatırlatma: "bitti" denene kadar takip (03.12)
             }
             if (empty($d['event_date']) && ! $target) {
                 $issues[] = 'Ne zaman hatırlatılacağı yok (event_date) — müşteriye sor.';
             } else {
                 $reminder = $target ? \App\Support\Reminders::updated($target, $d) : \App\Support\Reminders::fromDraft($d, $phone);
-                if (! $reminder->next_fire_at) {
+                if (! ($target ? $reminder->next_fire_at : \App\Support\Reminders::schedulable($reminder))) {
                     $issues[] = 'Bu zaman geçmiş görünüyor — ne zaman hatırlatılacağını sor.';
                 }
             }

@@ -104,14 +104,15 @@ class MorningAlertsTest extends TestCase
     public function test_command_off_module_and_dry_run(): void
     {
         Http::fake();
-        config(['modules.proactive_alerts' => false]);
-        $this->artisan('alerts:morning', ['--date' => $this->today->toDateString()])->expectsOutput('Kendiliğinden haber modülü kapalı.');
-
-        config(['modules.proactive_alerts' => true]);
         $p = Project::create(['name' => 'Komut Şube', 'status' => 'active']);
         foreach ([2, 3, 4, 5] as $d) {
             $this->till($p, $d);
         }
+        // Modül kapalı: kendiliğinden haber yok (komut artık yapılacaklar listesi için her firmada çalışır — 03.12).
+        config(['modules.proactive_alerts' => false]);
+        $this->artisan('alerts:morning', ['--date' => $this->today->toDateString()])->doesntExpectOutputToContain('kasası girilmedi');
+
+        config(['modules.proactive_alerts' => true]);
         $this->artisan('alerts:morning', ['--date' => $this->today->toDateString(), '--dry-run' => true])
             ->expectsOutputToContain('Komut Şube kasası girilmedi');
         Http::assertNothingSent();

@@ -30,13 +30,32 @@ class Reminders
             'lead_minutes' => $d['lead_minutes'] ?? null,
             'is_alarm' => (bool) ($d['is_alarm'] ?? false),
             'repeat' => $d['repeat'] ?? null,
+            'tracked' => (bool) ($d['tracked'] ?? false),
         ]);
         if (in_array($reminder->repeat, ['monthly', 'yearly'], true)) {
             $reminder->anchor_day = Carbon::parse($d['event_date'])->day;
         }
         $reminder->scheduleNext();
+        if (self::sameDayTask($reminder)) {
+            // "Bugün belediyeye git" öğleden sonra yazıldı: sabah listesi geçti, hatırlatma anı yok — iş bugünün bekleyeni olur.
+            $reminder->status = 'done';
+            $reminder->pending_on = Carbon::now(self::TIMEZONE)->toDateString();
+        }
 
         return $reminder;
+    }
+
+    /** Takip edilen, saatsiz, tek seferlik, BUGÜNE yazılmış ve bugünkü liste saati geçmiş iş (hatırlatma anı kalmadı ama geçersiz değil). */
+    public static function sameDayTask(Reminder $r): bool
+    {
+        return $r->tracked && ! $r->next_fire_at && ! $r->repeat && ! $r->is_alarm && empty($r->event_time)
+            && $r->event_date && $r->event_date->toDateString() === Carbon::now(self::TIMEZONE)->toDateString();
+    }
+
+    /** Kurulabilir mi: sıradaki hatırlatma anı var ya da bugünün işi. */
+    public static function schedulable(Reminder $r): bool
+    {
+        return $r->next_fire_at !== null || self::sameDayTask($r);
     }
 
     /**
@@ -88,6 +107,39 @@ class Reminders
         $new->scheduleNext();
 
         return $new;
+    }
+
+    /**
+     * Sorusuz kurulan (takip edilen) hatırlatmanın kayıt mesajı — kart yok, ne kurulduğu tek bakışta (gün adıyla tarih).
+     * "Yanlışsa geri al" satırını ajan yolu ekler (AgentProposal::commitChosen).
+     */
+    public static function savedText(Reminder $r): string
+    {
+        $when = $r->is_alarm || $r->event_time ? self::when($r->eventAt()) : self::when($r->eventAt(), false);
+        $lines = ['⏰ Kurdum: ' . $when . ' — ' . $r->text];
+        if (self::sameDayTask($r)) {
+            $lines[] = 'Bugünün işlerine ekledim; bitince *bitti* yaz.';
+        } elseif ($r->morningHandled()) {
+            $day = fn (CarbonInterface $at) => Carbon::instance($at)->setTimezone(self::TIMEZONE)->locale('tr')->translatedFormat('j F');
+            $alarms = [];
+            $after = now();
+            for ($i = 0; $i < 2 && ($next = $r->nextAlarmAfter($after)); $i++) {
+                $alarms[] = $next[0];
+                $after = $next[0];
+            }
+            $lines[] = count($alarms) === 2 && ! $r->repeat
+                ? $day($alarms[0]) . ' sabahı listende *yarın*, ' . $day($alarms[1]) . ' sabahı *bugün* diye göreceksin.'
+                : 'Günü gelince sabah 09:00 listende göreceksin.';
+        } else {
+            $lines[] = 'Hatırlatacağım: ' . (self::alarmList($r) ?: '—');
+        }
+        if ($r->repeat) {
+            $lines[] = 'Tekrar: ' . self::REPEAT_LABELS[$r->repeat];
+        } elseif (! $r->event_time && ! $r->is_alarm && ! self::sameDayTask($r)) {
+            $lines[] = 'Her ay tekrar etsin istersen *her ay* yaz.';
+        }
+
+        return implode("\n", $lines);
     }
 
     /** Değişiklik kartı: eski ve yeni hatırlatma anları yan yana. */

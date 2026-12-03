@@ -137,6 +137,11 @@ final class AgentContext
             $lines[] = '';
             $lines[] = 'Açık öneri yok.';
         }
+        if (($reminders = \App\Support\DailyAgenda::contextLines($phone)) !== []) {
+            $lines[] = '';
+            $lines[] = 'HATIRLATMALAR / YAPILACAKLAR (bu numaranın; "bitti", "ödedim", "geri al", "sil" bunlardan birine olabilir → reminder_done; değiştirmede updates_reminder_id):';
+            array_push($lines, ...$reminders);
+        }
         $lines[] = '';
         $lines[] = 'Sınırlar: ' . number_format((float) config('agent.large_amount'), 0, '', '.') . ' ₺ ve üstü tutar fotoğraf/belgeden okunduysa (kartta yazar) tutar yazılarak onaylanır, müşterinin kendi yazdığı tutarda evet yeter; '
             . config('agent.delete_word_from') . '+ silme "sil" yazılarak; kart başına en çok ' . config('agent.delete_per_card') . ' silme.';

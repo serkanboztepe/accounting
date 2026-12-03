@@ -1,0 +1,173 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\HubPhone;
+use App\Models\Reminder;
+use App\Tenancy\Tenancy;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+
+/**
+ * Sabah 09:00 listesi — yapılacaklar + hatırlatma birleşik (kullanıcı kararları 03.12). Yalnız TAKİP EDİLEN (tracked) hatırlatmalar;
+ * eski kayıtlar ve maaş / düzenli gider / her gün tekrar eden bugünkü gibi kendi mesajlarıyla gider.
+ *  - Bugün: o gün olan işler (saatliyse saatiyle; saatliye ayrıca 1 saat önce ayrı mesaj gider — SendReminders).
+ *  - Yarın: bir gün önceki hatırlatma ayrı mesaj değil, bu bölümde.
+ *  - Bekleyenler: günü geçmiş, "bitti" denmemiş işler (en çok 7 gün; 7. gün bir kez "istemiyorsan sil").
+ * Günü gelmemiş iş görünmez; liste boşsa mesaj yok. Kişiye günde tek sabah mesajı (SendMorningAlerts diğer sabah haberleriyle birleştirir).
+ */
+final class DailyAgenda
+{
+    /** @return array<string, string> numara → liste metni */
+    public static function build(Carbon $today): array
+    {
+        $today = Carbon::parse($today->toDateString(), Reminder::TIMEZONE);
+        $tomorrow = $today->copy()->addDay();
+        $out = [];
+        foreach (self::rows()->groupBy(fn (Reminder $r) => Phone::normalize($r->phone)) as $phone => $rows) {
+            if (! self::phoneActive((string) $phone)) {
+                continue;
+            }
+            $sections = [];
+            $todayLines = $rows->filter(fn (Reminder $r) => self::occursOn($r, $today))->sortBy(fn ($r) => $r->event_time ?? '99')
+                ->map(fn (Reminder $r) => self::line($r))->values()->all();
+            $tomorrowLines = $rows->filter(fn (Reminder $r) => self::occursOn($r, $tomorrow))->sortBy(fn ($r) => $r->event_time ?? '99')
+                ->map(fn (Reminder $r) => self::line($r))->values()->all();
+            $pending = $rows->filter(fn (Reminder $r) => self::pendingDays($r, $today) !== null && ! self::occursOn($r, $today))
+                ->sortBy(fn ($r) => $r->pending_on)->map(function (Reminder $r) use ($today) {
+                    $days = self::pendingDays($r, $today);
+                    $note = $days >= Reminder::PENDING_DAYS ? $days . ' gündür — gerek yoksa *sil* yaz' : ($days === 1 ? 'dün' : $days . ' gündür');
+
+                    return '• ' . self::plain($r) . ' (' . $note . ')';
+                })->values()->all();
+
+            if ($todayLines !== []) {
+                $sections[] = '📋 *Bugün* (' . $today->copy()->locale('tr')->translatedFormat('j F l') . ")\n" . implode("\n", $todayLines);
+            }
+            if ($tomorrowLines !== []) {
+                $sections[] = ($todayLines === [] ? '📋 ' : '') . '*Yarın* (' . $tomorrow->copy()->locale('tr')->translatedFormat('j F l') . ")\n" . implode("\n", $tomorrowLines);
+            }
+            if ($pending !== []) {
+                $sections[] = ($sections === [] ? '📋 ' : '') . "*Bekleyenler*\n" . implode("\n", $pending);
+            }
+            if ($sections === []) {
+                continue;
+            }
+            if ($todayLines !== [] || $pending !== []) {
+                $sections[] = 'Biten işi "bitti" diye yazman yeterli (ör. *' . mb_strimwidth(self::plain($rows->first(fn ($r) => self::occursOn($r, $today) || self::pendingDays($r, $today) !== null)), 0, 30, '…') . ' bitti*).';
+            }
+            $out[(string) $phone] = implode("\n\n", $sections);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Liste gönderildikten sonra (gönderilemese de — aynı gün ikinci kez denenmez): bugünün işleri "bekliyor" olur, listenin taşıdığı
+     * hatırlatma anları (bir gün önce / o gün 09:00) tüketilir. Sistem defteri: işlem geçmişine satır yazmaz (saveQuietly).
+     */
+    public static function consume(Carbon $today): void
+    {
+        $today = Carbon::parse($today->toDateString(), Reminder::TIMEZONE);
+        $until = $today->copy()->setTime(23, 59, 59);
+        foreach (self::rows() as $r) {
+            $dirty = false;
+            if (self::occursOn($r, $today) && $r->pending_on?->toDateString() !== $today->toDateString()) {
+                $r->pending_on = $today->toDateString();
+                $dirty = true;
+            }
+            if ($r->morningHandled() && in_array($r->status, ['active', 'sending'], true) && $r->next_fire_at
+                && $r->next_fire_at->copy()->timezone(Reminder::TIMEZONE)->lte($until)) {
+                $r->status = 'active';
+                $r->last_sent_at = now();
+                $r->scheduleNext($until->copy()->setTimezone(config('app.timezone')));
+                $dirty = true;
+            }
+            if ($dirty) {
+                $r->saveQuietly();
+            }
+        }
+    }
+
+    /**
+     * Ajanın her turda gördüğü liste (AgentContext::state): bu numaranın açık hatırlatmaları ve bekleyen işleri, id'leriyle.
+     *
+     * @return list<string>
+     */
+    public static function contextLines(string $phone, int $limit = 15): array
+    {
+        $today = Carbon::now(Reminder::TIMEZONE)->startOfDay();
+        $rows = Reminder::where('phone', Phone::normalize($phone))
+            ->where(fn ($q) => $q->whereIn('status', ['active', 'sending'])
+                ->orWhere(fn ($w) => $w->where('tracked', true)->whereNotNull('pending_on')->where('status', '!=', 'cancelled')))
+            ->orderByRaw('pending_on IS NULL')->orderBy('pending_on')->orderBy('next_fire_at')->limit($limit)->get();
+
+        return $rows->map(function (Reminder $r) use ($today) {
+            $when = Reminders::when($r->eventAt(), (bool) ($r->event_time || $r->is_alarm));
+            $parts = ['#' . $r->id . ': ' . $r->text . ' — ' . $when];
+            if ($r->repeat) {
+                $parts[] = $r->scheduleText();
+            }
+            if ($r->tracked && $r->pending_on) {
+                $parts[] = 'BEKLİYOR (' . $r->pending_on->locale('tr')->translatedFormat('j F') . '\'den beri, bitti denmedi)';
+            } elseif ($r->tracked) {
+                $parts[] = 'bitti denene kadar takip';
+            }
+
+            return '  ' . implode(' · ', array_filter($parts));
+        })->values()->all();
+    }
+
+    /** Takip edilen, iptal edilmemiş, "bitti" denmemiş (tek seferlikte) kayıtlar. @return Collection<int, Reminder> */
+    private static function rows(): Collection
+    {
+        return Reminder::with('party')->where('tracked', true)->where('status', '!=', 'cancelled')
+            ->where(fn ($q) => $q->whereIn('status', ['active', 'sending'])->orWhereNotNull('pending_on')
+                ->orWhere(fn ($w) => $w->where('status', 'done')->whereNull('done_at')->whereNull('repeat')
+                    ->where('event_date', '>=', now(Reminder::TIMEZONE)->subDays(Reminder::PENDING_DAYS + 2)->toDateString())))
+            ->orderBy('id')->get();
+    }
+
+    /** O gün bu işin günü mü (tek seferlik: olay günü; tekrarlı: tekrar günlerinden biri). "Bitti" denmiş tek seferlik görünmez. */
+    private static function occursOn(Reminder $r, Carbon $day): bool
+    {
+        if (! $r->event_date || (! $r->repeat && $r->done_at)) {
+            return false;
+        }
+
+        return $r->occurrencesBetween($day, $day) !== [];
+    }
+
+    /** Bekleyen işin kaç gündür beklediği (1..7); bekleyen yoksa ya da süresi geçtiyse null. */
+    private static function pendingDays(Reminder $r, Carbon $today): ?int
+    {
+        if (! $r->pending_on) {
+            return null;
+        }
+        $days = (int) Carbon::parse($r->pending_on->toDateString(), Reminder::TIMEZONE)->diffInDays($today, false);
+
+        return $days >= 1 && $days <= Reminder::PENDING_DAYS ? $days : null;
+    }
+
+    private static function line(Reminder $r): string
+    {
+        $time = $r->event_time ? substr((string) $r->event_time, 0, 5) . ' ' : '';
+
+        return '• ' . $time . self::plain($r) . ($r->party ? ' — ' . Reminders::balanceNote($r->party) : '');
+    }
+
+    private static function plain(?Reminder $r): string
+    {
+        return $r ? trim(preg_replace('/\s+/u', ' ', (string) $r->text) ?? (string) $r->text) : '';
+    }
+
+    /** Tek panel: numara hâlâ bu firmada ve açık mı (SendReminders ile aynı kural). */
+    private static function phoneActive(string $phone): bool
+    {
+        if (! Tenancy::enabled() || ! Tenancy::current()) {
+            return true;
+        }
+
+        return HubPhone::where('phone', $phone)->where('hub_firm_id', Tenancy::current()->id)->where('is_active', true)->exists();
+    }
+}

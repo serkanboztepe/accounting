@@ -307,6 +307,7 @@ class WhatsappUnderstandingTest extends TestCase
     /** Yıldız 23.10: "Ahmet'ten 3 çek aldım" → tahsilata bağlı "alındı" çekler, vadeleriyle; borç hemen düşer, vadesinde hatırlatılır. */
     public function test_cheque_collection_stores_received_cheques(): void
     {
+        $this->travelTo(\Carbon\Carbon::parse('2026-11-10 12:00')); // vadeler (30.11…) ileride kalsın — tarihe bağlı kırılmasın
         $ahmet = Party::create(['name' => 'Anlama Testi Ahmet']);
         PartyLedgerEntry::create(['party_id' => $ahmet->id, 'type' => PartyLedgerEntry::TYPE_SALE, 'amount' => 300000,
             'entry_date' => now()->toDateString()]);
@@ -493,6 +494,7 @@ class WhatsappUnderstandingTest extends TestCase
     /** Yıldız 23.10: yalnız çek fotoğrafı (kim verdi/kime verildi söylenmedi) → verdin mi aldın mı bir kez sorulur, tahmin edilmez. */
     public function test_bare_cheque_photo_asks_direction_once(): void
     {
+        $this->travelTo(\Carbon\Carbon::parse('2026-11-10 12:00')); // vadeler (30.11…) ileride kalsın — tarihe bağlı kırılmasın
         $base = ['kind' => ExpenseExtractor::KIND_PAYMENT, 'amount' => 100000, 'from_document' => true,
             'checks' => [['number' => '1001', 'due_date_text' => '30.11.2026', 'amount' => 100000]]];
         $CheckSplit = \App\Services\Whatsapp\CheckSplit::class;

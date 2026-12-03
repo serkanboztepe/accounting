@@ -200,6 +200,21 @@ final class AgentToolbox
                     'required' => ['kind', 'subject', 'fact'],
                 ],
             ],
+            [
+                'name' => 'reminder_done',
+                'description' => 'Hatırlatma / yapılacak işi kapat (kart yok, hemen uygulanır; müşteriye giden metni sistem yazar). '
+                    . 'done = iş bitti / ödendi / hallettim / aldım — HATIRLATMALAR listesindeki işe uyuyorsa; tekrar edende yalnız bu seferki kapanır. '
+                    . 'delete = müşteri istemiyor: az önce kurulana "geri al", "sil", "gerek yok", 7 günlük "silelim mi" sorusuna "sil". '
+                    . 'Para işi de söylendiyse ("QNB kredisini ödedim 25 bin") kaydı ayrıca propose et.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'reminder_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'ŞU ANKİ DURUM → HATIRLATMALAR listesindeki id\'ler'],
+                        'action' => ['type' => 'string', 'enum' => ['done', 'delete']],
+                    ],
+                    'required' => ['reminder_ids', 'action'],
+                ],
+            ],
         ];
     }
 
@@ -215,6 +230,7 @@ final class AgentToolbox
             'cancel' => $this->cancel($input),
             'ask' => $this->ask($input),
             'remember' => $this->remember($input),
+            'reminder_done' => $this->reminderDone($input),
             'hand_over' => $this->handOver($input),
             'send_statement' => $this->sendStatement($input),
             default => ['hata' => 'Böyle bir araç yok: ' . $name],
@@ -244,6 +260,18 @@ final class AgentToolbox
             return ['kabul' => true, 'proposal_id' => $r['proposal_id'], 'zaten_gösterildi' => true,
                 'not' => 'Bu kart müşteriye zaten gösterilmişti. Müşteri bu mesajında onay verdiyse şimdi confirm çağır; vermediyse ne dediğini yorumla.'];
         }
+        if (! $this->shadow && self::newRemindersOnly((array) ($in['ops'] ?? []))) {
+            // Yeni hatırlatma sorusuz kurulur (kullanıcı kararı 03.12: "evet" beklenmesin, yanlışsa geri al). Değiştirme kartla kalır.
+            $c = AgentProposal::commitChosen($this->phone, (int) $r['proposal_id']);
+            if ($c['ok']) {
+                $this->outcome['card'] = null;
+                $this->outcome['proposal_id'] = null;
+                $this->outcome['confirmed'] = $c['text'];
+
+                return ['kaydedildi' => true, 'müşteriye_giden' => $c['text'],
+                    'not' => 'Hatırlatma sorusuz kuruldu; sistem bu metni gönderdi. Ekleyecek önemli bir şey yoksa bir şey yazma.'];
+            }
+        }
         if (! $this->shadow && Ops\ChoiceCommit::applies($this->phone, $this->rawMessage, (array) ($in['ops'] ?? []), $r)) {
             // Müşteri numaralı soruda tutarı ve kişiyi görüp seçeneği seçti: seçim onaydır, kart gösterilmeden yazılır.
             $c = AgentProposal::commitChosen($this->phone, (int) $r['proposal_id']);
@@ -261,6 +289,20 @@ final class AgentToolbox
 
         return ['kabul' => true, 'proposal_id' => $r['proposal_id'] ?? null, 'kart (sistem müşteriye gönderecek)' => $r['card'], 'etki' => $r['effects'],
             'uyarılar' => $r['warnings'], 'not' => 'Kart bu turun sonunda gider. Etki müşterinin anlattığıyla tutuyorsa turu bitir (kartı tekrar yazma); tutmuyorsa düzeltip yeniden öner.'];
+    }
+
+    /** Önerinin tamamı YENİ hatırlatma mı (değiştirme ya da başka işlemle karışık değil). */
+    private static function newRemindersOnly(array $ops): bool
+    {
+        foreach ($ops as $op) {
+            $entry = (array) ($op['entry'] ?? []);
+            if (($op['type'] ?? null) !== 'record' || ($entry['kind'] ?? null) !== \App\Services\Whatsapp\ExpenseExtractor::KIND_REMINDER
+                || ! empty($entry['updates_reminder_id'])) {
+                return false;
+            }
+        }
+
+        return $ops !== [];
     }
 
     private function confirm(array $in): array
@@ -363,6 +405,43 @@ final class AgentToolbox
         $this->outcome['handover'] = mb_substr(trim((string) ($in['reason'] ?? '')), 0, 120) ?: 'belirtilmedi';
 
         return ['devredildi' => true];
+    }
+
+    /** Hatırlatma / iş kapat: bitti ya da sil. Yalnız bu numaranın kayıtları; silme müşterinin kendi mesajında vazgeçme sözü ister. */
+    private function reminderDone(array $in): array
+    {
+        $action = $in['action'] ?? null;
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) ($in['reminder_ids'] ?? [])))));
+        if (! in_array($action, ['done', 'delete'], true) || $ids === []) {
+            return ['hata' => 'reminder_ids ve action (done / delete) gerekli.'];
+        }
+        $rows = \App\Models\Reminder::whereIn('id', $ids)->where('phone', \App\Support\Phone::normalize($this->phone))
+            ->where('status', '!=', 'cancelled')->get();
+        if ($rows->count() !== count($ids)) {
+            return ['hata' => 'Bu numarada bu id ile açık hatırlatma yok: ' . implode(', ', array_diff($ids, $rows->pluck('id')->all()))
+                . ' — ŞU ANKİ DURUM → HATIRLATMALAR listesine bak.'];
+        }
+        if ($action === 'delete' && ! self::saysRemove($this->rawMessage)) {
+            return ['hata' => 'Müşterinin mesajında silme/vazgeçme sözü yok ("geri al", "sil", "gerek yok"…) — silinmedi. Bittiyse action=done.'];
+        }
+        if ($this->shadow) {
+            return ['gölge' => 'Gölge modunda uygulanmaz (yapılmış sayıldı).'];
+        }
+        foreach ($rows as $r) {
+            $action === 'done' ? $r->markDone() : $r->cancelByUser();
+        }
+        $names = $rows->pluck('text')->implode(', ');
+        $this->outcome['confirmed'] = $action === 'done' ? '👍 Bitti olarak işaretledim: ' . $names : '🗑️ Sildim: ' . $names;
+
+        return ['yapıldı' => true, 'müşteriye_giden' => $this->outcome['confirmed'], 'not' => 'Sistem bu metni gönderdi. Ekleyecek önemli bir şey yoksa bir şey yazma.'];
+    }
+
+    private static function saysRemove(string $text): bool
+    {
+        $lower = mb_strtolower(strtr($text, ['İ' => 'i', 'I' => 'ı']), 'UTF-8');
+
+        return \App\Services\Whatsapp\ChatAssistant::hasCancel($text)
+            || (bool) preg_match('/geri\s*al|(^|[^\p{L}])sil|kald[ıi]r|gerek\s*(yok|kalmad)|istemiyorum|unut/u', $lower);
     }
 
     private function remember(array $in): array

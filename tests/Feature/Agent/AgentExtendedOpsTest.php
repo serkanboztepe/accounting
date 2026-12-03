@@ -131,7 +131,7 @@ class AgentExtendedOpsTest extends TestCase
         $this->assertSame($before + 1, Reminder::count());
         $reminder = Reminder::latest('id')->first();
         $this->assertSame('2026-11-11 15:00', $reminder->next_fire_at->timezone('Europe/Istanbul')->format('Y-m-d H:i'));
-        $this->assertStringContainsString('hatırlatacağım', $r['text']);
+        $this->assertStringContainsString('Kurdum: 11 Kasım', $r['text']); // yeni hatırlatma takip edilir (03.12) — kart değil kayıt mesajı
     }
 
     public function test_recurring_expense_is_created(): void

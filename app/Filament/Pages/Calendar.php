@@ -76,7 +76,11 @@ class Calendar extends Page
     /** Bekleyen hatırlatmalar (düzenli giderler dahil) — düzelt / sil listesi. */
     public function getReminders(): Collection
     {
-        return Reminder::with(['category', 'project'])->where('status', 'active')->orderBy('next_fire_at')->orderBy('id')->get();
+        // Takip edilen işin günü geçtiyse ("bitti" denmedi) hatırlatma anı kalmasa da listede "Bekliyor" olarak durur (03.12).
+        return Reminder::with(['category', 'project'])
+            ->where(fn ($q) => $q->where('status', 'active')
+                ->orWhere(fn ($w) => $w->where('tracked', true)->whereNotNull('pending_on')->where('status', '!=', 'cancelled')))
+            ->orderByRaw('pending_on IS NULL')->orderBy('pending_on')->orderBy('next_fire_at')->orderBy('id')->get();
     }
 
     public function whoName(?string $phone): ?string
@@ -156,6 +160,20 @@ class Calendar extends Page
             });
     }
 
+    /** Takip edilen işi "bitti" işaretle (WhatsApp'taki "bitti" ile aynı: tekrarlıda yalnız bu sefer). */
+    public function doneReminderAction(): Action
+    {
+        return Action::make('doneReminder')
+            ->label('Bitti')
+            ->icon(Heroicon::OutlinedCheck)
+            ->iconButton()
+            ->color('success')
+            ->action(function (array $arguments) {
+                Reminder::findOrFail($arguments['id'])->markDone();
+                Notification::make()->title('Bitti olarak işaretlendi')->success()->send();
+            });
+    }
+
     public function deleteReminderAction(): Action
     {
         return Action::make('deleteReminder')
@@ -167,7 +185,7 @@ class Calendar extends Page
             ->modalHeading('Sil')
             ->modalDescription('Bundan sonra hatırlatılmaz / gider yazılmaz. Daha önce yazılmış giderler silinmez.')
             ->action(function (array $arguments) {
-                \App\Models\ActivityLog::updateQuery(Reminder::whereKey($arguments['id']), ['status' => 'cancelled', 'next_fire_at' => null]);
+                \App\Models\ActivityLog::updateQuery(Reminder::whereKey($arguments['id']), ['status' => 'cancelled', 'next_fire_at' => null, 'pending_on' => null]);
                 Notification::make()->title('Silindi')->success()->send();
             });
     }

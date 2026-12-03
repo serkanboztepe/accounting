@@ -70,6 +70,9 @@
                         @else
                             <x-filament::badge size="sm" color="gray">Hatırlatma</x-filament::badge>
                         @endif
+                        @if ($r->tracked && $r->pending_on)
+                            <x-filament::badge size="sm" color="warning">Bekliyor · {{ $r->pending_on->format('d.m') }}</x-filament::badge>
+                        @endif
                         <span class="text-gray-950 dark:text-white">{{ $r->text }}</span>
                         @if ($r->isExpense())
                             <span class="font-medium tabular-nums">{{ \App\Support\Money::format((float) $r->amount) }} ₺</span>
@@ -80,6 +83,9 @@
                         <span class="text-gray-500 dark:text-gray-400">{{ $r->repeat ? $r->scheduleText() : '' }}@if ($r->next_fire_at) · sıradaki {{ $r->next_fire_at->setTimezone(\App\Models\Reminder::TIMEZONE)->format('d.m.Y H:i') }}@endif</span>
                         <span class="ml-auto flex items-center gap-1">
                             <span class="text-xs text-gray-500 dark:text-gray-400">{{ $this->whoName($r->phone) }}</span>
+                            @if ($r->tracked)
+                                {{ ($this->doneReminderAction)(['id' => $r->id]) }}
+                            @endif
                             {{ ($this->editReminderAction)(['id' => $r->id]) }}
                             {{ ($this->deleteReminderAction)(['id' => $r->id]) }}
                         </span>
@@ -90,6 +96,6 @@
     </x-filament::section>
 
     <p class="text-xs text-gray-500 dark:text-gray-400">
-        Hatırlatmalar WhatsApp'tan ("20 Ekim'de teslimatım var", "her gün çobanlara ekmek 34,60 gider yaz") ya da buradan kurulur. Ödenen işler listede yer almaz.
+        Hatırlatmalar WhatsApp'tan ("20 Ekim'de teslimatım var", "her gün çobanlara ekmek 34,60 gider yaz") ya da buradan kurulur. Ödenen işler listede yer almaz. WhatsApp'tan kurulan işler "bitti" denene kadar sabah 09:00 listesinde görünür; buradan ✓ ile de kapatılabilir.
     </p>
 </x-filament-panels::page>

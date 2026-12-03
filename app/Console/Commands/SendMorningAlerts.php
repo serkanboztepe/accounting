@@ -6,6 +6,7 @@ use App\Models\HubMessageLog;
 use App\Models\Reminder;
 use App\Models\WhatsappMessage;
 use App\Services\Whatsapp\WhatsappSender;
+use App\Support\DailyAgenda;
 use App\Support\DailyNudge;
 use App\Support\MorningAlerts;
 use App\Support\TemplateApproval;
@@ -15,8 +16,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Faz 4 (B): sabah 09:00 kendiliğinden haber (firma firma — tenants:run). Modül `proactive_alerts` kapalıysa hiçbir şey
- * yapmaz. Kişi başına günde tek mesaj; son 24 saatte yazana metin, yazmayana onaylı hatırlatma şablonu.
+ * Sabah 09:00 mesajı (firma firma — tenants:run): yapılacaklar listesi (DailyAgenda, her firmada — 03.12) + Faz 4 (B) kendiliğinden
+ * haber (yalnız `proactive_alerts` açık firmada). Kişi başına günde tek mesaj; son 24 saatte yazana metin, yazmayana onaylı hatırlatma şablonu.
  *
  *   php artisan alerts:morning              gönder
  *   php artisan alerts:morning --dry-run    yalnız göster
@@ -29,16 +30,19 @@ class SendMorningAlerts extends Command
 
     public function handle(WhatsappSender $sender): int
     {
-        if (! \App\Support\Features::proactiveAlerts()) {
-            $this->info('Kendiliğinden haber modülü kapalı.');
-
-            return self::SUCCESS;
-        }
         $today = $this->option('date') ? Carbon::parse($this->option('date'), Reminder::TIMEZONE) : Carbon::now(Reminder::TIMEZONE);
         $dry = (bool) $this->option('dry-run');
         $contentSid = (string) config('services.whatsapp.reminder_content_sid');
 
-        foreach (MorningAlerts::build($today->copy()->startOfDay()) as $phone => $lines) {
+        // Yapılacaklar listesi (03.12) her firmada; kendiliğinden haber yalnız modülü açık firmada. Kişiye tek mesaj: önce liste.
+        $agenda = DailyAgenda::build($today->copy()->startOfDay());
+        $alerts = \App\Support\Features::proactiveAlerts() ? MorningAlerts::build($today->copy()->startOfDay()) : [];
+        $messages = [];
+        foreach (array_unique([...array_keys($agenda), ...array_keys($alerts)]) as $phone) {
+            $messages[$phone] = array_values(array_filter([$agenda[$phone] ?? null, ...($alerts[$phone] ?? [])]));
+        }
+
+        foreach ($messages as $phone => $lines) {
             $text = implode("\n\n", $lines);
             $this->line("→ {$phone}:\n{$text}\n");
             if ($dry || ! Cache::add(Tenancy::key('morning-alert:' . $today->toDateString() . ':' . $phone), true, now()->addDays(2))) {
@@ -55,6 +59,9 @@ class SendMorningAlerts extends Command
                 }
             }
             $this->line($ok ? '  ✓ gönderildi' : '  ✗ gönderilemedi (pencere dışı ve şablon yok ya da hata)');
+        }
+        if (! $dry) {
+            DailyAgenda::consume($today->copy()->startOfDay()); // bugünün işleri "bekliyor", listenin taşıdığı hatırlatma anları tüketildi
         }
 
         return self::SUCCESS;

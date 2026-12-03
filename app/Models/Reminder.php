@@ -51,6 +51,8 @@ class Reminder extends Model
             \App\Support\Labels::project() => \App\Models\ActivityLog::name(\App\Models\Project::class, $this->project_id),
             'Durum'         => ['active' => 'Aktif', 'sending' => 'Aktif', 'done' => 'Tamamlandı', 'cancelled' => 'İptal'][$this->status] ?? $this->status,
             'Cevap'         => $this->acknowledged_at ? 'Cevaplandı ' . \App\Models\ActivityLog::date($this->acknowledged_at) : null,
+            'Takip'         => $this->tracked ? ($this->pending_on ? 'Bekliyor (' . \App\Models\ActivityLog::date($this->pending_on) . ')' : 'Bitti denene kadar') : null,
+            'Bitti'         => $this->done_at ? \App\Models\ActivityLog::date($this->done_at) : null,
             'Numara'        => $this->phone ? \App\Support\Phone::display($this->phone) : null,
         ]);
     }
@@ -67,11 +69,20 @@ class Reminder extends Model
     protected $fillable = [
         'phone', 'text', 'party_id', 'event_date', 'event_time', 'notify_time', 'lead_minutes', 'is_alarm', 'repeat',
         'anchor_day', 'next_fire_at', 'status', 'attempts', 'last_sent_at', 'acknowledged_at',
-        'amount', 'expense_category_id', 'project_id',
+        'amount', 'expense_category_id', 'project_id', 'tracked', 'pending_on', 'done_at',
     ];
+
+    /** Takip edilen (tracked) saatsiz hatırlatmanın sabah listesi saati (kullanıcı 03.12: "8'leri 9 yapalım"). */
+    public const MORNING_HOUR = 9;
+
+    /** Günü geçmiş, "bitti" denmemiş iş sabah listesinde en çok bu kadar gün "Bekleyenler"de görünür. */
+    public const PENDING_DAYS = 7;
 
     protected $casts = [
         'event_date' => 'date',
+        'pending_on' => 'date',
+        'done_at' => 'datetime',
+        'tracked' => 'boolean',
         'is_alarm' => 'boolean',
         'next_fire_at' => 'datetime',
         'last_sent_at' => 'datetime',
@@ -157,7 +168,44 @@ class Reminder extends Model
 
         return $this->event_time
             ? $day->setTimeFromTimeString($this->event_time)
-            : $day->setTime(self::DEFAULT_HOUR, 0);
+            : $day->setTime($this->tracked ? self::MORNING_HOUR : self::DEFAULT_HOUR, 0);
+    }
+
+    /**
+     * Sabah listesinin taşıdığı hatırlatma: takip edilen, saatsiz, ayrı hatırlatma saati söylenmemiş. Bir gün önceki ve o günkü
+     * haberi ayrı mesaj olarak değil 09:00 listesinde ("Yarın" / "Bugün") gider; SendReminders bunları liste saatinde göndermez.
+     */
+    public function morningHandled(): bool
+    {
+        return $this->tracked && ! $this->is_alarm && empty($this->event_time) && empty($this->notify_time);
+    }
+
+    /**
+     * "Bitti / ödendi / hallettim": bekleyen gün kapanır. Tekrarlıda günü henüz gelmediyse (bekleyen yok) sıradaki olay atlanır;
+     * tek seferlik kapanır.
+     */
+    public function markDone(): void
+    {
+        $this->done_at = now();
+        if ($this->repeat && ! $this->pending_on) {
+            $this->pending_on = null;
+            $this->acknowledge(); // kaydeder
+
+            return;
+        }
+        $this->pending_on = null;
+        $this->acknowledged_at = now();
+        if (! $this->repeat) {
+            $this->status = 'done';
+            $this->next_fire_at = null;
+        }
+        $this->save();
+    }
+
+    /** "Sil / geri al / gerek yok": hatırlatma tamamen kapanır (kayıt silinmez, iptal). */
+    public function cancelByUser(): void
+    {
+        $this->forceFill(['status' => 'cancelled', 'next_fire_at' => null, 'pending_on' => null])->save();
     }
 
     /**
