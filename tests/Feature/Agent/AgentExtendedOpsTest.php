@@ -94,6 +94,10 @@ class AgentExtendedOpsTest extends TestCase
     {
         $this->assertStringContainsStringIgnoringCase('maaş', $this->issue(['kind' => 'employee_setting', 'party_name' => 'Ajan Testi Yusuf', 'new_party' => true]));
         $this->assertNull(Party::where('name', 'Ajan Testi Yusuf')->first());
+        // Tok 23.11 "Operatör Cevat aylık 65.000": maaş var, gün yok → günsüz kaydedilmez, gün sorulur.
+        $this->assertStringContainsString('ayın kaçında', $this->issue(['kind' => 'employee_setting', 'party_name' => 'Ajan Testi Yusuf', 'new_party' => true,
+            'salary_amount' => 65000]));
+        $this->assertNull(Party::where('name', 'Ajan Testi Yusuf')->first());
 
         $r = $this->save('evet', ['kind' => 'employee_setting', 'party_name' => 'Ajan Testi Yusuf', 'new_party' => true,
             'salary_amount' => 60000, 'salary_day' => 5, 'first_salary' => 'skip']);

@@ -160,6 +160,11 @@ final class EmployeeDraft
             if (empty($d['salary_amount']) && empty($d['salary_day'])) {
                 return 'Aylık maaşı ne kadar, ayın kaçında ödüyorsun?';
             }
+            // Maaş günü olmadan personel açılmaz (Tok 23.11: "Operatör Cevat aylık 65.000" günsüz kaydedildi → maaş hatırlatması da
+            // aylık maaş borcu da hiç oluşmadı). Kayıtlı personelin günü zaten varsa yalnız maaşı değişebilir.
+            if (empty($d['salary_day']) && ! self::party($d)?->salary_day) {
+                return 'Maaşını ayın kaçında ödüyorsun? (ör. ayın 5\'i)';
+            }
 
             return self::firstChoiceNeeded($d) ? self::firstChoiceQuestion($d) : null;
         }
