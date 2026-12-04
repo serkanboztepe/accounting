@@ -54,6 +54,9 @@ class PhonesRelationManager extends RelationManager
                 }),
             TextInput::make('name')->label('Ad Soyad')->placeholder('Ferhat Yıldız')->maxLength(255),
             Toggle::make('is_active')->label('Aktif')->default(true),
+            Toggle::make('is_manager')->label('Yönetici (ödeme ve hesap mesajlarını alır)')
+                ->helperText('Kapalıysa (şube / çalışan): hesap durdurulursa ödemeden söz etmeyen "şu an kapalı, yetkilinizle görüşün" mesajını alır.')
+                ->default(true),
             Toggle::make('receives_reminders')->label('Sabah hatırlatmaları alsın (çek vadesi, ödeme günleri)')
                 ->helperText('Firmada hiç işaretli numara yoksa ödeme günleri tüm numaralara gider.')
                 ->visible(fn () => $this->getOwnerRecord()->isLocal()),
@@ -104,6 +107,7 @@ class PhonesRelationManager extends RelationManager
                     ->formatStateUsing(fn (string $state) => Phone::display($state)),
                 TextColumn::make('name')->label('Ad Soyad')->searchable(),
                 ToggleColumn::make('is_active')->label('Aktif'),
+                ToggleColumn::make('is_manager')->label('Yönetici'),
                 ToggleColumn::make('receives_reminders')->label('Sabah hatırlatması')
                     ->visible(fn () => $this->getOwnerRecord()->isLocal()),
                 TextColumn::make('nudge_status')->label('Akşam mesajı')

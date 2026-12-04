@@ -62,9 +62,14 @@ class HubRouter
             ->first();
 
         // Ödeme yok diye durdurulan firma (29.10): "bu numara bağlı değil" DEĞİL — ödeme bekliyor, kayıtlar duruyor.
-        if (! $route && $phone !== '' && HubPhone::where('phone', $phone)->where('is_active', true)
-            ->whereHas('firm', fn ($q) => $q->where('is_active', false)->whereNotNull('suspended_at'))->exists()) {
-            $response = self::twimlMessage(\App\Support\FirmPlan::SUSPENDED_REPLY);
+        // Yönetici ödeme mesajını, şube/çalışan numarası nötr metni alır; numara başına günde bir kez (her kasa mesajına tekrar gitmesin —
+        // Twilio ücreti, bıktırma; 04.12). Mesajın kendisi işlenmez.
+        if (! $route && $phone !== '' && ($held = HubPhone::where('phone', $phone)->where('is_active', true)
+            ->whereHas('firm', fn ($q) => $q->where('is_active', false)->whereNotNull('suspended_at'))->first())) {
+            $today = now('Europe/Istanbul')->toDateString();
+            $response = Cache::add('wa-suspended:' . $phone . ':' . $today, true, now()->addDay())
+                ? self::twimlMessage($held->is_manager === false ? \App\Support\FirmPlan::SUSPENDED_STAFF_REPLY : \App\Support\FirmPlan::SUSPENDED_REPLY)
+                : response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, ['Content-Type' => 'text/xml']);
             $this->log(null, $phone, $response->getContent());
 
             return $response;

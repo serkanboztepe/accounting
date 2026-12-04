@@ -15,10 +15,14 @@ final class FirmPlan
 {
     public const PLANS = ['trial' => 'Deneme', 'monthly' => 'Aylık', 'yearly' => 'Yıllık', 'free' => 'Ücretsiz'];
 
-    /** Durdurulan firmaya WhatsApp'ta ve girişte gösterilen metin. */
-    public const SUSPENDED_REPLY = "Merhaba! 👋 *Hesap Asistanım* hesabın ödeme beklediği için şu an durduruldu.\n"
-        . "Kayıtların duruyor, hiçbiri silinmedi — ödeme yapılınca kaldığın yerden devam edersin.\n"
+    /** Durdurulan firmanın YÖNETİCİ numarasına (WhatsApp) ve panel girişinde gösterilen metin — kurumsal dil (04.12). */
+    public const SUSPENDED_REPLY = "Merhaba 👋 *Hesap Asistanım* hesabınız ödeme beklediği için şu an durduruldu.\n"
+        . "Kayıtlarınız duruyor, hiçbiri silinmedi; ödeme yapıldığında kaldığınız yerden devam edebilirsiniz.\n"
         . "✅ Ödeme ve sorular için: wa.me/905453606783";
+
+    /** Durdurulan firmanın yönetici OLMAYAN numarasına (şube / çalışan): ödemeden söz edilmez (kullanıcı 04.12, Akkuş). */
+    public const SUSPENDED_STAFF_REPLY = "Merhaba 👋 *Hesap Asistanım* şu an bu işletme için kapalı.\n"
+        . "Bilgi için işletme yetkilinizle görüşebilirsiniz.";
 
     public static function label(HubFirm $firm): string
     {
