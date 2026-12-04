@@ -191,7 +191,10 @@ class AgentTurnTest extends TestCase
 
     public function test_agent_text_goes_out_when_there_is_no_card_and_never_claims_a_save(): void
     {
-        $this->model($this->say('Hasan\'a borcun 45.000 ₺.'));
+        // Rakam kilidi (04.12): tutarı bu turda okumuş olmalı — önce kaydı okur, sonra söyler.
+        $hasan = Party::create(['name' => 'Hasan Kilit']);
+        PartyLedgerEntry::create(['party_id' => $hasan->id, 'type' => 'alis', 'amount' => 45000, 'entry_date' => '2026-12-01', 'description' => 'Malzeme']);
+        $this->model($this->toolUse(['party_overview', ['party_id' => $hasan->id]]), $this->say('Hasan\'a borcun 45.000 ₺.'));
         $this->send('Hasana ne kadar borcum var');
         $this->assertSame('Hasan\'a borcun 45.000 ₺.', $this->lastOut());
 
@@ -206,6 +209,40 @@ class AgentTurnTest extends TestCase
     }
 
     /** Kart yokken de "kaydettim" denemez; geçmişi anlatmak ve hafıza serbest. */
+    /**
+     * Rakam kilidi (04.12 Ferhat): panelden düzeltilen Abdullah Uçar bakiyesi yerine konuşmadaki eski 810.866 söylendi. Bu turda
+     * okunmamış tutar müşteriye gitmez: ajan bir kez yeniden okumaya gönderilir, güncel rakamla yazar.
+     */
+    public function test_stale_amount_in_free_text_is_rechecked_before_it_goes_out(): void
+    {
+        $party = Party::create(['name' => 'Rakam Kilidi Abdullah']);
+        PartyLedgerEntry::create(['party_id' => $party->id, 'type' => 'satis', 'amount' => 408866, 'entry_date' => '2026-12-04', 'description' => 'Döküm']);
+        $this->model(
+            $this->say('Rakam Kilidi Abdullah sana 810.866,00 ₺ borçlu.'),
+            $this->toolUse(['party_overview', ['party_id' => $party->id]]),
+            $this->say('Rakam Kilidi Abdullah sana 408.866,00 ₺ borçlu.'),
+        );
+
+        $this->send('Abdullah ne kadar borçlu');
+        $reply = (string) $this->lastOut();
+
+        $this->assertStringContainsString('408.866', $reply);
+        $this->assertStringNotContainsString('810.866', $reply);
+        $this->assertStringContainsString('SİSTEM DENETİMİ', json_encode($this->sent[1]['body'], JSON_UNESCAPED_UNICODE), 'ajana yeniden okuması söylendi');
+    }
+
+    public function test_amount_the_customer_wrote_passes_and_unverifiable_amount_gets_a_note(): void
+    {
+        $this->model($this->say('Tamam, 25.000 TL\'yi not ettim; ne için olduğunu yazarsan kaydederim.'));
+        $this->send('Ali 25.000 TL verdi');
+        $this->assertStringContainsString('25.000 TL', (string) $this->lastOut());
+        $this->assertCount(1, $this->sent, 'müşterinin yazdığı rakam denetime takılmaz');
+
+        $this->model($this->say('Borcun 777.777,00 ₺.'), $this->say('Borcun 777.777,00 ₺.'));
+        $this->send('borcum ne');
+        $this->assertStringContainsString('kayıttan teyit edemedim', (string) $this->lastOut(), 'ikinci seferde de okunmadıysa not düşülür');
+    }
+
     public function test_text_without_a_card_cannot_claim_a_save(): void
     {
         $none = ['card' => null, 'proposal_id' => null, 'confirmed' => null, 'question' => null, 'cancelled' => false, 'notes' => []];

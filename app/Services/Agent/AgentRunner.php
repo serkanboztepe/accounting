@@ -42,6 +42,7 @@ final class AgentRunner
         $text = '';
         $stop = null;
         $usedBackup = false;
+        $rechecked = false;
 
         for ($step = 1; $step <= (int) config('agent.max_steps'); $step++) {
             $payload = [
@@ -84,6 +85,22 @@ final class AgentRunner
             $text = trim(implode("\n", array_map(fn ($b) => ($b['type'] ?? null) === 'text' ? (string) $b['text'] : '', $content)));
             $calls = array_values(array_filter($content, fn ($b) => ($b['type'] ?? null) === 'tool_use'));
             if ($calls === [] || $stop !== 'tool_use') {
+                // Rakam kilidi (04.12): serbest cevaptaki tutar bu turda okunmadıysa (konuşmadaki eski rakam) bir kez yeniden okut.
+                $unverified = $toolbox->unverifiedAmounts($text);
+                if ($unverified !== [] && ! $rechecked && $step < (int) config('agent.max_steps')) {
+                    $rechecked = true;
+                    $steps[] = ['step' => $step, 'text' => $text, 'recheck' => $unverified];
+                    $messages[] = ['role' => 'assistant', 'content' => $content];
+                    $messages[] = ['role' => 'user', 'content' => 'SİSTEM DENETİMİ (müşteriye anlatma): cevabındaki '
+                        . implode(', ', array_map(fn ($n) => \App\Support\Money::format($n) . ' ₺', $unverified))
+                        . ' bu turda okuduğun kayıtlarda yok — konuşmadaki eski bir rakam olabilir, arada kayıtlar değişmiş olabilir. '
+                        . 'Güncelini araçla oku (party_overview / records / report) ve cevabı okuduğun rakamla yeniden yaz.'];
+
+                    continue;
+                }
+                if ($unverified !== []) {
+                    $text .= "\n\n⚠️ Bu tutarı şu an kayıttan teyit edemedim; güncel durum için *ekstre* yazabilirsin.";
+                }
                 $steps[] = ['step' => $step, 'text' => $text, 'stop' => $stop];
                 break;
             }

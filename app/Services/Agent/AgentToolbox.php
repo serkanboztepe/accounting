@@ -21,7 +21,62 @@ final class AgentToolbox
     /** @var array{card: ?string, proposal_id: ?int, confirmed: ?string, question: ?string, cancelled: bool, notes: list<string>, handover: ?string, media: ?array{0:string,1:string}} */
     public array $outcome = ['card' => null, 'proposal_id' => null, 'confirmed' => null, 'question' => null, 'cancelled' => false, 'notes' => [], 'handover' => null, 'media' => null];
 
-    public function __construct(private string $phone, private string $rawMessage, private bool $shadow = false) {}
+    /** Bu turda araçlardan okunan ve müşterinin yazdığı rakamlar — ajanın kendi cümlesindeki tutar bunlardan biri olmalı (04.12). @var list<float> */
+    private array $seenNumbers = [];
+
+    public function __construct(private string $phone, private string $rawMessage, private bool $shadow = false)
+    {
+        $this->seenNumbers = array_map('abs', Ops\Numbers::in($rawMessage));
+    }
+
+    /**
+     * Rakam kilidi (04.12, Ferhat: panelden düzeltilen Abdullah Uçar bakiyesi yerine konuşmadaki eski 810.866 söylendi): ajanın kendi
+     * cümlesindeki PARA tutarlarından (₺ / TL / lira ile yazılan, 1.000 ve üstü) bu turda okunmamış olanlar. Kod metni (kart, onay,
+     * soru) varken ajanın rakamlı cümlesi zaten gitmez (AgentTurn::replies) — denetim yalnız serbest cevaba.
+     *
+     * @return list<float>
+     */
+    public function unverifiedAmounts(string $text): array
+    {
+        if ($this->outcome['card'] !== null || $this->outcome['question'] !== null || $this->outcome['confirmed'] !== null || $this->outcome['media'] !== null) {
+            return [];
+        }
+        preg_match_all('/(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{4,}(?:,\d+)?)\s*(?:₺|tl(?!\p{L})|lira)/iu', $text, $m);
+        $out = [];
+        foreach ($m[1] as $raw) {
+            $n = Ops\Numbers::in($raw)[0] ?? null;
+            if ($n === null || $n < 1000) {
+                continue;
+            }
+            foreach ($this->seenNumbers as $seen) {
+                if (abs($n - $seen) < 0.5) {
+                    continue 2;
+                }
+            }
+            $out[] = $n;
+        }
+
+        return array_values(array_unique($out, SORT_REGULAR));
+    }
+
+    /** Araç sonucundaki tüm rakamlar (sayı alanları ve metin içindekiler). */
+    private function noteNumbers(mixed $value): void
+    {
+        if (is_int($value) || is_float($value)) {
+            $this->seenNumbers[] = abs((float) $value);
+        } elseif (is_string($value)) {
+            foreach (Ops\Numbers::in($value) as $n) {
+                $this->seenNumbers[] = abs($n);
+            }
+            if (is_numeric($value)) {
+                $this->seenNumbers[] = abs((float) $value);
+            }
+        } elseif (is_array($value)) {
+            foreach ($value as $v) {
+                $this->noteNumbers($v);
+            }
+        }
+    }
 
     /** Tanımlar kurulurken açık sayılan özellik anahtarları (config/modules) — hepsi. */
     private const SCHEMA_FEATURES = ['agent_live', 'agent_shadow', 'agreements', 'assistant_pilot', 'cari_supplier', 'checks', 'contracts',
@@ -223,6 +278,14 @@ final class AgentToolbox
     }
 
     public function run(string $name, array $input): array
+    {
+        $out = $this->dispatch($name, $input);
+        $this->noteNumbers($out);
+
+        return $out;
+    }
+
+    private function dispatch(string $name, array $input): array
     {
         if (ReadTools::has($name)) {
             return ReadTools::run($name, in_array($name, ['report', 'find_party'], true) ? ['_phone' => $this->phone] + $input : $input);
