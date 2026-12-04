@@ -271,7 +271,12 @@ class AgreementDesk
                 $out['diff'] += (float) $doc->fresh()->total_amount - $before;
                 $out['changed'][] = $label;
             }
-            $item->update(['unit_price' => $newPrice, 'amount' => $item->isList() ? null : round((float) $item->quantity * $newPrice, 2)]);
+            // Eski fiyatla kapanmış kalemin yerine açık kalem yoksa (04.12 Muhasebe: apartman kapısı tek kalemdi, gri kaldı ve yeni teslimde
+            // görünmüyordu) düzeltilen kalem yeniden açılır — aynı ürünün açık kalemi varsa o devam eder.
+            $reopen = $item->isClosed() && ! AgreementItem::where('agreement_id', $item->agreement_id)->where('product_id', $item->product_id)
+                ->whereKeyNot($item->id)->whereNull('closed_at')->exists();
+            $item->update(['unit_price' => $newPrice, 'amount' => $item->isList() ? null : round((float) $item->quantity * $newPrice, 2)]
+                + ($reopen ? ['closed_at' => null] : []));
             self::refreshStatus($item->agreement);
         };
         if ($dryRun) {

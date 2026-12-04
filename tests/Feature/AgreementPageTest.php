@@ -96,6 +96,21 @@ class AgreementPageTest extends TestCase
         $this->get(\App\Filament\Resources\Parties\PartyResource::getUrl('agreement', ['record' => $other, 'agreement' => $a->id]))->assertNotFound();
     }
 
+    /** 04.12 Muhasebe: kapanmış "eski fiyat" kalemi düzeltilince yerine açık kalem yoksa yeniden açılır; varsa kapalı kalır. */
+    public function test_correcting_a_closed_old_price_item_reopens_it_when_nothing_replaces_it(): void
+    {
+        $a = $this->garage();
+        $a->items[1]->update(['closed_at' => now()]); // geçmişte kapanmış, yerine kalem yok
+        AgreementDesk::correctPrice($a->items[1]->fresh(), 50000);
+        $this->assertFalse($a->items[1]->fresh()->isClosed(), 'yeniden açıldı');
+
+        $b = $this->garage();
+        AgreementDesk::changePrice($b->items[1], 55000); // zam: eski kapanır, yeni açık kalem açılır
+        $old = \App\Models\AgreementItem::where('agreement_id', $b->id)->whereNotNull('closed_at')->sole();
+        AgreementDesk::correctPrice($old, 50000);
+        $this->assertTrue($old->fresh()->isClosed(), 'açık kalem varken eski kalem kapalı kalır');
+    }
+
     public function test_raise_keeps_delivered_at_old_price_and_returned_document_is_skipped(): void
     {
         $a = $this->garage();
