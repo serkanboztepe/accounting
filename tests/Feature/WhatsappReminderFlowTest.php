@@ -155,6 +155,29 @@ class WhatsappReminderFlowTest extends TestCase
     }
 
     /** Aynı anda iki hatırlatma + "tamam": ikisi de görüldü, Ali'nin ertesi günkü hatırlatması İPTAL OLMAZ. */
+    /** 04.12 Ferhat: 12:00 "Nokta Kırtasiye'den çıktıları al" hatırlatmasına "Tamam" → iş bitmedi sayılıp ertesi gün "dünden kalan" oluyordu. */
+    public function test_tamam_to_a_tracked_task_alarm_marks_it_done_but_not_to_the_morning_list(): void
+    {
+        $listed = \App\Support\Reminders::fromDraft(['description' => 'Sabah listesi işi', 'event_date' => '2026-10-11', 'tracked' => true], self::PHONE);
+        $listed->status = 'active';
+        $listed->save();
+        $task = \App\Support\Reminders::fromDraft(['description' => "Nokta Kırtasiye'den çıktıları al", 'event_date' => '2026-10-11',
+            'event_time' => '12:00', 'is_alarm' => true, 'tracked' => true], self::PHONE);
+        $task->status = 'active';
+        $task->save();
+
+        Carbon::setTestNow(Carbon::parse('2026-10-11 09:00', Reminder::TIMEZONE));
+        \App\Support\DailyAgenda::consume(Carbon::parse('2026-10-11', Reminder::TIMEZONE)); // liste gitti
+        Carbon::setTestNow(Carbon::parse('2026-10-11 12:00', Reminder::TIMEZONE));
+        $this->artisan('reminders:send')->assertSuccessful();               // 12:00 tekil hatırlatma
+        Carbon::setTestNow(Carbon::parse('2026-10-11 12:07', Reminder::TIMEZONE));
+        $this->fakeAi();
+
+        $this->assertStringContainsString("Bitti olarak işaretledim: Nokta Kırtasiye'den çıktıları al", $this->send('Tamam'));
+        $this->assertNotNull($task->fresh()->done_at);
+        $this->assertNull($listed->fresh()->done_at, 'sabah listesindeki iş "tamam"la kapanmaz (belirsiz)');
+    }
+
     public function test_tamam_marks_all_seen_and_keeps_remaining_alarms(): void
     {
         $ali = Reminder::create(['phone' => self::NORM, 'text' => "Ali'den parayı al", 'event_date' => '2026-10-12']);

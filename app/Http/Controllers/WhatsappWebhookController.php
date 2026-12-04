@@ -1008,6 +1008,17 @@ class WhatsappWebhookController extends Controller
         if (! $pending && $image === null && $this->isConfirm($body)
             && ($seen = TurnTrace::read('Reminder::allAwaitingReply', fn () => Reminder::allAwaitingReply(Phone::normalize($phone))))->isNotEmpty()) {
             $this->inboundKind = 'reminder_ack';
+            // Takip edilen işin kendi hatırlatmasına (12:00 "Nokta Kırtasiye'den çıktıları al") "tamam" = iş bitti (04.12 Ferhat: listede
+            // "dünden kalan" olarak kalıyordu). Yalnız EN SON tekil hatırlatma; sabah listesine "tamam" belirsiz (birden çok iş) — kapatmaz.
+            $latest = $seen->sortByDesc('last_sent_at')->first();
+            if ($latest && $latest->tracked && ! $latest->morningHandled()) {
+                $latest->markDone();
+                foreach ($seen->where('id', '!=', $latest->id) as $other) {
+                    $other->markSeen();
+                }
+
+                return $this->twiml('👍 Bitti olarak işaretledim: ' . $latest->text);
+            }
             $lines = $seen->map(function (Reminder $r) {
                 $r->markSeen();
 
