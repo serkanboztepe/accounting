@@ -434,14 +434,23 @@ final class AgentToolbox
     {
         $x = (array) (\App\Models\WhatsappPendingExpense::find($proposalId)?->extracted ?? []);
         Ops\PendingQuestions::resolveByAmounts($this->phone, [...(array) ($x['numbers'] ?? []), ...(array) ($x['meta']['amounts'] ?? [])]);
+        // Tutarı olmayan soru (belgeden doğan) kişi adıyla kapanır: kayıttaki kişi soruda geçiyorsa o iş çözüldü.
+        $ids = array_filter(array_map('intval', (array) ($x['party_ids'] ?? [])));
+        if ($ids !== []) {
+            Ops\PendingQuestions::resolveByNames($this->phone, \App\Models\Party::whereIn('id', $ids)->pluck('name')->all());
+        }
     }
 
     /** Kayıt bitti, sırada kart yok: cevaplanmamış soru varsa kod yeniden sorar (ajanın hatırlamasına kalmaz). */
     private function pendingQuestionLine(): string
     {
         $q = Ops\PendingQuestions::oldest($this->phone);
+        if (! $q || $this->shadow) {
+            return '';
+        }
+        Ops\PendingQuestions::markReasked($this->phone, $q['id']); // en çok bir kez (04.12 Ferhat: aynı soru 3 kez gitti)
 
-        return $q ? "\n\n⏳ Bir de cevap bekleyen sorum var:\n" . $q['question'] : '';
+        return "\n\n⏳ Bir de cevap bekleyen sorum var:\n" . $q['question'];
     }
 
     /** Ekstre PDF'i: eski yolla aynı imzalı, 10 dakikalık bağlantı; metni ve bakiyeyi kod yazar. */

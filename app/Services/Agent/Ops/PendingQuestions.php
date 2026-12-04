@@ -64,14 +64,44 @@ final class PendingQuestions
         Cache::put(self::key($phone), $keep, now()->addHours(self::HOURS));
     }
 
+    /**
+     * Kayıttaki kişinin adı soruda geçiyorsa o soru çözülmüş sayılır (04.12 Ferhat: PDF'ten doğan "Abdullah Uçar'ın dökümünü nasıl
+     * yazayım?" sorusunun mesajında tutar yoktu, tutar kuralı onu hiç kapatmadı → aynı soru 3 kez yeniden soruldu).
+     *
+     * @param  list<string>  $names
+     */
+    public static function resolveByNames(string $phone, array $names): void
+    {
+        $fold = fn (string $s) => \App\Services\Agent\Tools\FindParty::fold($s);
+        $names = array_values(array_filter(array_map(fn ($n) => $fold((string) $n), $names), fn ($n) => mb_strlen($n) >= 3));
+        if ($names === []) {
+            return;
+        }
+        $keep = array_values(array_filter(self::all($phone), fn ($q) => array_filter($names, fn ($n) => str_contains($fold($q['question'] . ' ' . $q['source']), $n)) === []));
+        Cache::put(self::key($phone), $keep, now()->addHours(self::HOURS));
+    }
+
+    /** Kod soruyu bir kez yeniden sordu: bir daha sorulmaz (ajan görmeye devam eder, 24 saatte düşer). */
+    public static function markReasked(string $phone, string $id): void
+    {
+        $list = array_map(fn ($q) => $q['id'] === $id ? ['reasked' => true] + $q : $q, self::all($phone));
+        Cache::put(self::key($phone), $list, now()->addHours(self::HOURS));
+    }
+
     public static function clear(string $phone): void
     {
         Cache::forget(self::key($phone));
     }
 
-    /** En eski bekleyen soru (yeniden sorulacak). */
+    /** Yeniden sorulacak en eski soru — daha önce yeniden sorulmuş olan bir daha sorulmaz (en çok bir tekrar). */
     public static function oldest(string $phone): ?array
     {
-        return self::all($phone)[0] ?? null;
+        foreach (self::all($phone) as $q) {
+            if (empty($q['reasked'])) {
+                return $q;
+            }
+        }
+
+        return null;
     }
 }

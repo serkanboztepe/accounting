@@ -212,6 +212,42 @@ class ProposalQueueTest extends TestCase
         $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::all(self::PHONE));
     }
 
+    /** 04.12 Ferhat: PDF'ten doğan soruda tutar yoktu → cevaplanmış soru 3 kez yeniden soruldu. Kişi adıyla kapanır. */
+    public function test_question_from_document_closes_when_that_party_is_recorded(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $abdullah = Party::create(['name' => 'Soru Testi Abdullah Uçar']);
+        $akin = Party::create(['name' => 'Soru Testi Akın Dil']);
+        $this->tool('📎 ABDULLAH UÇAR.pdf', 'ask', ['question' => 'Soru Testi Abdullah Uçar\'ın eski dökümünü nasıl yazayım?', 'options' => ['Tek satır', 'Satır satır']]);
+
+        [, $out] = $this->tool('2', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $abdullah->id, 'amount' => 25000, 'paid' => false, 'description' => 'Tarama']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('EVET', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringNotContainsString('cevap bekleyen sorum', $out['confirmed'], 'cevaplanan soru yeniden sorulmaz');
+
+        [, $out] = $this->tool('makbuz', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $akin->id, 'amount' => 10000, 'paid' => false, 'description' => 'Kurs']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringNotContainsString('cevap bekleyen sorum', $out['confirmed'], 'başka kayıttan sonra da sorulmaz');
+    }
+
+    /** Kurallar bir şeyi kaçırsa bile aynı soru en fazla bir kez yeniden sorulur. */
+    public function test_a_question_is_asked_again_at_most_once(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $riza = Party::create(['name' => 'Soru Testi Tek Tekrar']);
+        $this->tool('belge', 'ask', ['question' => 'Bu belgedeki işi kime yazayım?']);
+        $confirm = function () use ($riza) {
+            [, $out] = $this->tool('x', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $riza->id, 'amount' => 1000 + random_int(1, 999), 'paid' => false, 'description' => 'Nakliye']]]]);
+            AgentProposal::markSent($out['proposal_id']);
+
+            return $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']])[1]['confirmed'];
+        };
+
+        $this->assertStringContainsString('cevap bekleyen sorum', $confirm(), 'ilk seferde yeniden sorulur');
+        $this->assertStringNotContainsString('cevap bekleyen sorum', $confirm(), 'ikinci kez sorulmaz');
+    }
+
     public function test_customer_drops_a_pending_question(): void
     {
         \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
