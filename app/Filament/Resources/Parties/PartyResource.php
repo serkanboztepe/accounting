@@ -66,6 +66,8 @@ class PartyResource extends Resource
         return [
             'index' => ListParties::route('/'),
             'edit' => EditParty::route('/{record}/edit'),
+            // Anlaşma sayfası (04.12): carinin sayfasından türer — eylemler aynı, görünüm anlaşmanın.
+            'agreement' => Pages\AgreementPage::route('/{record}/agreements/{agreement}'),
         ];
     }
 }

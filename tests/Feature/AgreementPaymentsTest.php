@@ -87,6 +87,12 @@ class AgreementPaymentsTest extends TestCase
         return Livewire::test(EditParty::class, ['record' => $this->party->getRouteKey()]);
     }
 
+    /** Anlaşma sayfası (04.12 — eskiden cari sayfasında yandan açılan pencere). */
+    private function agreementPage(\App\Models\Agreement $agreement)
+    {
+        return Livewire::test(\App\Filament\Resources\Parties\Pages\AgreementPage::class, ['record' => $this->party->getRouteKey(), 'agreement' => $agreement->id]);
+    }
+
     // ── Cümleler ───────────────────────────────────────────────────────────────────────────────────────────────
 
     public function test_sentences_use_different_numbers_and_turkish_suffix(): void
@@ -351,17 +357,16 @@ class AgreementPaymentsTest extends TestCase
             'Toplam <span class="font-normal text-gray-500 dark:text-gray-400">(on bin lira)</span>'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
-        $page = $this->page()->mountAction('agreementSummary', ['agreement' => $demir->id])->assertHasNoErrors()
+        $page = $this->agreementPage($demir)->assertOk()
             ->mountAction('newLedgerEntry', ['type' => PartyLedgerEntry::TYPE_PAYMENT, 'agreement' => $demir->id]);
-        $this->assertSame((string) $demir->id, (string) ($page->instance()->mountedActions[1]['data']['agreement_choice'] ?? null),
+        $this->assertSame((string) $demir->id, (string) ($page->instance()->mountedActions[0]['data']['agreement_choice'] ?? null),
             'Ödeme yap → anlaşma seçili açılır');
-        $page->set('mountedActions.1.data.amount', '4.000,00')->callMountedAction()->assertHasNoErrors()
-            ->assertSet('mountedActions.0.name', 'agreementSummary');   // kaydedince anlaşma penceresine dönülür
+        $page->set('mountedActions.0.data.amount', '4.000,00')->callMountedAction()->assertHasNoErrors();
         $this->assertSame(2, $demir->ledgerEntries()->count());
 
-        $this->page()->mountAction('agreementSummary', ['agreement' => $demir->id])
-            ->mountAction('changeAgreementPrice', ['item' => $demir->items()->first()->id])->assertHasNoErrors()
-            ->assertSet('mountedActions.1.name', 'changeAgreementPrice');
+        $this->agreementPage($demir)
+            ->mountAction('fixAgreementPrice', ['item' => $demir->items()->first()->id])->assertHasNoErrors()
+            ->assertSet('mountedActions.0.name', 'fixAgreementPrice');
     }
 
     /** Ekstre anlaşma süzgeci (27.10): süzülmüş bakiye anlaşma tablosundakiyle aynı; anlaşmalar + anlaşma dışı = cari bakiyesi. */
@@ -418,12 +423,12 @@ class AgreementPaymentsTest extends TestCase
         foreach (['Hepsi', 'AP Test A Blok', 'AP Test B Blok', 'gelen 200 ton · 520.000', 'gelen 120 ton · 312.000', 'gelen 320 ton'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
-        // Gelen mallar: başlık + toplam (hepsi ve proje başına); kalemler ve ödemeler kapalı başlar, kalemler ödemelerin üstünde (27.10).
+        // Gelen mallar: başlık + toplam (hepsi ve proje başına); kalemler ödemelerin üstünde (27.10). Sayfada (04.12) ikisi de açık başlar.
         $this->assertMatchesRegularExpression('/<th[^>]*>Tarih<\/th>.*<th[^>]*>Tutar<\/th>/s', $html);
         foreach (['832.000' => 'sekiz yüz otuz iki bin', '520.000' => 'beş yüz yirmi bin', '312.000' => 'üç yüz on iki bin'] as $total => $words) {
             $this->assertMatchesRegularExpression('/Toplam <span[^>]*>\(' . $words . ' lira\)<\/span>\s*<\/td>\s*<td[^>]*>[^<]*<\/td>\s*<td[^>]*>' . preg_quote($total) . ' ₺</u', $html);
         }
-        $this->assertSame(2, substr_count($html, 'x-data="{ open: false }"'));
+        $this->assertSame(2, substr_count($html, 'x-data="{ open: true }"'));
         $this->assertLessThan(strpos($html, 'Kalemler ('), strpos($html, 'Gelen mallar ('));
         $this->assertLessThan(strpos($html, 'Ödemeler ('), strpos($html, 'Kalemler ('));
     }
@@ -501,10 +506,10 @@ class AgreementPaymentsTest extends TestCase
 
         $html = view('filament.resources.parties.agreement-summary', \App\Support\AgreementSummary::build($dolap->fresh()))->render();
         $this->assertStringContainsString("mountAction('changeAgreementQuantity', { item: " . $item->id . ' })', $html);
-        $this->page()->mountAction('agreementSummary', ['agreement' => $dolap->id])
+        $this->agreementPage($dolap)
             ->mountAction('changeAgreementQuantity', ['item' => $item->id])->assertHasNoErrors()
-            ->assertSet('mountedActions.1.name', 'changeAgreementQuantity')
-            ->assertSet('mountedActions.1.data.quantity', '8.00');
+            ->assertSet('mountedActions.0.name', 'changeAgreementQuantity')
+            ->assertSet('mountedActions.0.data.quantity', '8.00');
     }
 
     /** Kalemli ekstre (27.10): belgeli alışın altında kalemler; basit alış, ödeme ve kalemsiz cari olduğu gibi. */

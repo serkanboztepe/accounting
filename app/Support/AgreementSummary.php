@@ -37,6 +37,9 @@ final class AgreementSummary
             'return'  => $m->reason === StockMovement::REASON_RETURN,
             'project' => self::projectKey($m->project_id),
             'item'    => 'i' . $item->id,
+            // Anlaşma sayfasında satırdan "Düzelt / Sil" (04.12): teslimin belgesi. İade satırı kendi belgesinden yönetilir.
+            'doc'     => $m->reason === StockMovement::REASON_RETURN ? null
+                : ($m->purchase_id ? ['purchase', (int) $m->purchase_id] : ($m->sale_id ? ['sale', (int) $m->sale_id] : null)),
         ]))->sortByDesc('date')->values();
 
         // Malzeme seçimi (kullanıcı 30.10: "Seramik'te fayans + Cumhuriyet") — yalnız birden çok kalem geldiyse.
@@ -81,6 +84,7 @@ final class AgreementSummary
 
         $ours = $agreement->isPurchase() ? PartyLedgerEntry::DIRECTION_DEBIT : PartyLedgerEntry::DIRECTION_CREDIT;
         $payments = $agreement->ledgerEntries->sortByDesc('entry_date')->map(fn (PartyLedgerEntry $e) => [
+            'id'     => $e->id,
             'date'   => $e->entry_date,
             'label'  => $e->typeLabel(),
             'method' => ActivityLog::PAYMENT_TYPES[$e->payment_type] ?? null,

@@ -9,7 +9,10 @@ use App\Models\Party;
 use App\Models\PartyLedgerEntry;
 use App\Models\Product;
 use App\Models\Project;
+use App\Models\Purchase;
+use App\Models\Sale;
 use App\Models\StockMovement;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -221,6 +224,64 @@ class AgreementDesk
                 ]);
             }
         });
+    }
+
+    /**
+     * Fiyatı DÜZELT (yanlış yazılmış — kullanıcı 04.12, Muhasebe garaj/apartman kapısı 53.333,33 → 50.000): kalemin fiyatı VE bu
+     * kaleme bağlı gelmiş teslimlerin satırları yeni fiyattan yeniden yazılır; belge toplamı ve cari satırı belgenin kendi yoluyla
+     * (rebuildFromLines) güncellenir. changePrice'tan farkı: o "zam"dır (gelmiş olan eski fiyatta kalır).
+     * İadeli belge değiştirilmez (iade tutarı eski fiyatla kesildi) — atlananlar döner, kullanıcı elle bakar. Hepsi tek işlemde.
+     *
+     * @return array{changed: list<string>, skipped: list<string>, diff: float}
+     */
+    public static function correctPrice(AgreementItem $item, float $newPrice, bool $dryRun = false): array
+    {
+        if ($newPrice <= 0) {
+            throw ValidationException::withMessages(['unit_price' => 'Yeni fiyatı yaz.']);
+        }
+        if ($item->is_lump) {
+            throw ValidationException::withMessages(['unit_price' => 'Götürü işin fiyatı yok — teslimi düzelt.']);
+        }
+        $out = ['changed' => [], 'skipped' => [], 'diff' => 0.0];
+        $work = function () use ($item, $newPrice, &$out) {
+            $docs = \App\Models\StockMovement::where('agreement_item_id', $item->id)
+                ->whereIn('reason', [\App\Models\StockMovement::REASON_PURCHASE, \App\Models\StockMovement::REASON_SALE])
+                ->get()->groupBy(fn ($m) => $m->purchase_id ? 'p' . $m->purchase_id : 's' . $m->sale_id);
+            foreach ($docs as $key => $moves) {
+                $doc = str_starts_with($key, 'p') ? Purchase::find((int) substr($key, 1)) : Sale::find((int) substr($key, 1));
+                if (! $doc) {
+                    continue;
+                }
+                $label = ($doc instanceof Purchase ? 'Alış #' : 'Satış #') . $doc->id . ' (' . Carbon::parse($doc instanceof Purchase ? $doc->purchase_date : $doc->sale_date)->format('d.m.Y') . ')';
+                $hasReturn = $doc instanceof Purchase ? $doc->purchaseReturns()->exists() : $doc->saleReturns()->exists();
+                if ($hasReturn) {
+                    $out['skipped'][] = $label . ' — iadesi var';
+
+                    continue;
+                }
+                $before = (float) $doc->total_amount;
+                $lines = $doc->lines()->get()->map(fn ($l) => [
+                    'product_id'        => $l->product_id,
+                    'quantity'          => (float) $l->quantity,
+                    'unit_price'        => (int) $l->agreement_item_id === $item->id ? $newPrice : $l->unit_price,
+                    'amount'            => (int) $l->agreement_item_id === $item->id ? round((float) $l->quantity * $newPrice, 2) : $l->amount,
+                    'agreement_item_id' => $l->agreement_item_id,
+                ])->all();
+                $doc instanceof Purchase ? $doc->rebuildFromLines($lines, keepAgreementLinks: false) : $doc->rebuildFromLines($lines);
+                $out['diff'] += (float) $doc->fresh()->total_amount - $before;
+                $out['changed'][] = $label;
+            }
+            $item->update(['unit_price' => $newPrice, 'amount' => $item->isList() ? null : round((float) $item->quantity * $newPrice, 2)]);
+            self::refreshStatus($item->agreement);
+        };
+        if ($dryRun) {
+            \App\Services\Agent\Ops\DryRun::run($work); // önizleme: gerçek yoldan geçer, geri alınır
+        } else {
+            DB::transaction($work);
+        }
+        $out['diff'] = round($out['diff'], 2);
+
+        return $out;
     }
 
     /** Teslimatı olmayan kalemi sil. */

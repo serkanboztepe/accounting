@@ -45,6 +45,7 @@ class AgreementResource extends Resource
     {
         return [
             'index' => ListAgreements::route('/'),
+            'create' => Pages\CreateAgreement::route('/create'), // tam sayfa (04.12)
         ];
     }
 }

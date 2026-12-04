@@ -121,13 +121,13 @@ class AgreementsTest extends TestCase
         $purchase = Purchase::where('party_id', $this->party->id)->sole();
         $this->assertNull($purchase->project_id);
 
+        $url = \App\Filament\Resources\Parties\PartyResource::getUrl('agreement', ['record' => $this->party, 'agreement' => $a->id]);
         \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
-            ->assertSeeHtml("mountAction('agreementSummary', { agreement: " . $a->id . ' })')
-            ->mountAction('agreementSummary', ['agreement' => $a->id])   // satır → yandan pencere → Düzenle (27.10)
+            ->assertSeeHtml(str_replace('/', '\\/', parse_url($url, PHP_URL_PATH))); // satır → anlaşma sayfası (04.12; @js eğik çizgiyi kaçırır)
+        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\AgreementPage::class, ['record' => $this->party->getRouteKey(), 'agreement' => $a->id])
             ->mountAction('editAgreement', ['agreement' => $a->id])
-            ->set('mountedActions.1.data.project_id', $this->yesilyurt->id)
-            ->callMountedAction()
-            ->assertSet('mountedActions.0.name', 'agreementSummary');   // kaydedince pencereye dönülür
+            ->set('mountedActions.0.data.project_id', $this->yesilyurt->id)
+            ->callMountedAction()->assertHasNoErrors();
 
         $this->assertSame($this->yesilyurt->id, (int) $a->fresh()->project_id);
         $this->assertSame($this->yesilyurt->id, (int) $purchase->fresh()->project_id);
@@ -369,10 +369,11 @@ class AgreementsTest extends TestCase
         $a = $this->agreement([['product_id' => $beton->id, 'quantity' => 300, 'unit_price' => 3800],
             ['product_id' => $this->product('AT Pompa4')->id, 'amount' => '45.000,00']]);
 
-        $page = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()]);
-        $page->mountAction('newAgreement')->assertActionMounted('newAgreement')
+        // Yeni anlaşma tam sayfa (04.12): cariden gelince kişi dolu.
+        \Livewire\Livewire::withQueryParams(['party' => $this->party->id])->test(\App\Filament\Resources\Agreements\Pages\CreateAgreement::class)
             ->assertFormFieldExists('direction')->assertFormFieldExists('lines')->assertFormFieldExists('advance')
-            ->assertFormFieldHidden('advance_amount')->unmountAction();
+            ->assertFormFieldHidden('advance_amount');
+        $page = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()]);
         // Alım Yaptım (basit, müteahhit): üstte "Anlaşmadan gelen"; Satış Yaptım'da satış anlaşması yok → bölüm gizli.
         $page->mountAction('newLedgerEntry', ['type' => 'alis'])->assertFormFieldVisible('agreement_lines')
             ->assertFormFieldVisible('entry_date')->assertFormFieldExists('amount')   // iki sekme: Anlaşmadan | Anlaşma dışı
@@ -394,8 +395,8 @@ class AgreementsTest extends TestCase
             \App\Support\Forms\AgreementForm::itemLabel($a->items[1]->id, true));
 
         \Livewire\Livewire::test(\App\Filament\Resources\Agreements\Pages\ListAgreements::class)
-            ->assertSee('AT Beton4')->assertSee('1.185.000,00')
-            ->mountAction('newAgreement')->assertFormFieldExists('party_id');
+            ->assertSee('AT Beton4')->assertSee('1.185.000,00');
+        \Livewire\Livewire::test(\App\Filament\Resources\Agreements\Pages\CreateAgreement::class)->assertFormFieldExists('party_id');
     }
 
     public function test_quick_create_from_search_and_unit_is_added_when_missing(): void

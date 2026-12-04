@@ -78,8 +78,11 @@ class PartyKindTest extends TestCase
             ->mountAction('settings')->assertSet('mountedActions.0.data.kind', Party::KIND_EMPLOYEE);
 
         // Anlaşma yönü tipe göre sabit (seçim yok).
-        $this->page($customer)->mountAction('newAgreement')->assertSet('mountedActions.0.data.direction', 'sale');
-        $this->page($supplier)->mountAction('newAgreement')->assertSet('mountedActions.0.data.direction', 'purchase');
+        // Yeni anlaşma tam sayfa (04.12): cariden gelince kişi dolu, yön tipe göre.
+        foreach ([[$customer, 'sale'], [$supplier, 'purchase']] as [$party, $direction]) {
+            \Livewire\Livewire::withQueryParams(['party' => $party->id])->test(\App\Filament\Resources\Agreements\Pages\CreateAgreement::class)
+                ->assertSet('data.direction', $direction);
+        }
         $this->page($customer)->callAction('settings', ['name' => 'PK Müşteri', 'kind' => Party::KIND_BOTH])->assertHasNoActionErrors();
         $this->assertSame(Party::KIND_BOTH, $customer->fresh()->kind, 'tip ayarlardan değişir');
     }

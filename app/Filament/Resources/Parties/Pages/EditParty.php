@@ -425,39 +425,7 @@ class EditParty extends EditRecord
     // ── Anlaşmalar (Faz 6, 21.10) ─────────────────────────────────────────────────────────────────────────────
     // 🤝 Anlaşma yap → kart (Anlaşılan / Gelen / Kalan) → Teslim aldım / Teslim ettim. İş mantığı AgreementDesk'te.
 
-    /** 🤝 Anlaşma yap — yön pencerede seçilir (bu cariyle son anlaşmanın yönü seçili gelir). */
-    public function newAgreementAction(): Action
-    {
-        return Action::make('newAgreement')
-            ->modalHeading(fn (): string => 'Yeni anlaşma · ' . $this->record->name)
-            ->modalSubmitActionLabel('Kaydet')
-            ->slideOver()
-            ->modalWidth('3xl')
-            ->fillForm(fn (): array => [
-                'direction'            => $this->fixedAgreementDirection() ?? AgreementForm::lastDirection($this->record->id),
-                'agreement_date'       => now()->toDateString(),
-                'advance_payment_type' => 'cash',
-                'lines'                => [[]],
-            ])
-            ->schema(fn () => AgreementForm::createSchema(fixedDirection: $this->fixedAgreementDirection()))
-            ->extraModalFooterActions(fn (Action $action): array => [
-                $action->makeModalSubmitAction('saveAnother', arguments: ['another' => true])->label('Kaydet ve yeni'),
-            ])
-            ->action(function (array $data, array $arguments, Schema $schema, Action $action): void {
-                try {
-                    $agreement = AgreementDesk::create($this->record, $data);
-                } catch (ValidationException $e) {
-                    Notification::make()->danger()->title(collect($e->errors())->flatten()->first())->send();
-                    $action->halt();
-                }
-                Notification::make()->success()->title('Anlaşma kaydedildi: ' . $agreement->title)->send();
-                if ($arguments['another'] ?? false) {
-                    $schema->fill(['direction' => $data['direction'], 'agreement_date' => $data['agreement_date'],
-                        'project_id' => $data['project_id'] ?? null, 'advance_payment_type' => 'cash', 'lines' => [[]]]);
-                    $action->halt();
-                }
-            });
-    }
+    // 🤝 Anlaşma yap → tam sayfa (Agreements\Pages\CreateAgreement, ?party=) — 04.12; eskiden yandan açılan pencere.
 
     /**
      * 👷 Maaş / Avans (27.10, personel carisinin tek düğmesi): Maaşı işle · Avans verdim · Maaştan kes. Maaş WhatsApp'la aynı yoldan
@@ -601,15 +569,6 @@ class EditParty extends EditRecord
         }
 
         return $kind;
-    }
-
-    private function fixedAgreementDirection(): ?string
-    {
-        return \App\Support\Features::agreementFixedDirection() ?? match ($this->record->kind) {
-            \App\Models\Party::KIND_CUSTOMER => Agreement::DIRECTION_SALE,
-            \App\Models\Party::KIND_SUPPLIER => Agreement::DIRECTION_PURCHASE,
-            default => null,
-        };
     }
 
     /** + Kalem ekle (anlaşma kartında). */
@@ -842,33 +801,6 @@ class EditParty extends EditRecord
                 $entry->update(['agreement_id' => \App\Support\Forms\AgreementPaymentChoice::agreementId($data['agreement_choice'] ?? null, $this->record->id)]);
                 Notification::make()->success()->title('Kaydedildi')->send();
             });
-    }
-
-    /**
-     * Anlaşma penceresi (kullanıcı 27.10: satıra basınca aşağı açılmak yerine yandan pencere, her şey orada) — rakamlar, kalemler,
-     * gelen mallar, ödemeler + işlem düğmeleri. Düğmeler iç pencere açar (registerModalActions); kaydedince bu pencereye dönülür.
-     */
-    public function agreementSummaryAction(): Action
-    {
-        return Action::make('agreementSummary')
-            ->modalHeading(fn (array $arguments): string => ($a = $this->agreementArg($arguments)) ? \App\Support\AgreementBalances::label($a) : 'Anlaşma')
-            ->slideOver()
-            ->modalWidth('3xl')
-            ->modalContent(fn (array $arguments) => view('filament.resources.parties.agreement-summary',
-                \App\Support\AgreementSummary::build($this->agreementArg($arguments))))
-            ->modalSubmitAction(false)
-            ->modalCancelActionLabel('Kapat')
-            ->registerModalActions([
-                $this->newLedgerEntryAction(),
-                $this->newCollectionAction(),
-                $this->addAgreementItemsAction(),
-                $this->changeAgreementPriceAction(),
-                $this->changeAgreementQuantityAction(),
-                $this->deleteAgreementItemAction(),
-                $this->editAgreementAction(),
-                $this->toggleAgreementAction(),
-                $this->deleteAgreementAction()->cancelParentActions(),
-            ]);
     }
 
     /**

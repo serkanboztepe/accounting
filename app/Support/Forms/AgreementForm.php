@@ -58,7 +58,7 @@ class AgreementForm
                 ->searchable()
                 ->required()
                 ->live()
-                ->afterStateUpdated(fn (Set $set, $state) => $set('direction', self::lastDirection($state ? (int) $state : null))) : null,
+                ->afterStateUpdated(fn (Set $set, $state) => $set('direction', self::directionFor($state ? Party::find((int) $state) : null) ?? self::lastDirection($state ? (int) $state : null))) : null,
 
             DatePicker::make('agreement_date')->label('Tarih')->default(now())->required(),
 
@@ -351,6 +351,16 @@ class AgreementForm
     }
 
     /** Bu cariyle son anlaşmanın yönü (yoksa alış; tek yönlü firmada o yön) — pencere o seçili açılır. */
+    /** Kişinin türüne göre sabit yön (müşteri → satış, tedarikçi → alış) ya da firma tek yönlüyse o; serbestse null. */
+    public static function directionFor(?Party $party): ?string
+    {
+        return \App\Support\Features::agreementFixedDirection() ?? match ($party?->kind) {
+            Party::KIND_CUSTOMER => Agreement::DIRECTION_SALE,
+            Party::KIND_SUPPLIER => Agreement::DIRECTION_PURCHASE,
+            default => null,
+        };
+    }
+
     public static function lastDirection(?int $partyId): string
     {
         return \App\Support\Features::agreementFixedDirection()

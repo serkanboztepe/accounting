@@ -1,4 +1,4 @@
-{{-- Tek anlaşma: özet satırı (Anlaşılan · Gelen · Ödenen · Borç · Gelecek mal). Tıklayınca yandan anlaşma penceresi açılır (27.10). --}}
+{{-- Tek anlaşma: özet satırı (Anlaşılan · Gelen · Ödenen · Borç · Gelecek mal). Tıklayınca anlaşmanın sayfası açılır (04.12). --}}
 @php
     $agreement = $row['agreement'];
     $fmt = fn ($v) => \App\Support\Money::format((float) $v);
@@ -11,7 +11,7 @@
 
 <tbody class="border-b border-gray-100 last:border-0 dark:border-white/5">
     <tr class="cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5"
-        wire:click="mountAction('agreementSummary', { agreement: {{ $agreement->id }} })">
+        x-on:click="window.location.href = @js(\App\Filament\Resources\Parties\PartyResource::getUrl('agreement', ['record' => $agreement->party_id, 'agreement' => $agreement->id]))">
         <td class="py-2 pr-3">
             <span class="font-medium text-gray-950 dark:text-white">{{ $isSale ? '📤' : '📥' }} {{ $agreement->title }}</span>
             <span class="ml-1 text-xs text-gray-500 dark:text-gray-400">

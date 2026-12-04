@@ -1,6 +1,7 @@
 {{--
-    Anlaşma penceresi (26.10 özet, 27.10 tek yer): üstte işlem düğmeleri ve rakamlar, sonra kalemler (Fiyat / Sil), gelen mallar,
-    ödemeler — hepsi açık. Düğmeler iç pencere açar; kaydedince bu pencereye dönülür. Bkz. AgreementSummary, EditParty::agreementSummaryAction.
+    Anlaşma sayfasının gövdesi (04.12 — eskiden yandan açılan pencereydi; 26.10 özet, 27.10 proje / 30.10 malzeme seçimi aynen):
+    üstte rakamlar ve düğmeler, sonra kalemler (Miktarı / Fiyatı düzelt, Sil), gelen mallar ve ödemeler — her satırda Düzelt / Sil.
+    Bkz. AgreementSummary, AgreementPage (eylemler cari sayfasıyla aynı).
 --}}
 @php
     $fmt = fn ($v) => \App\Support\AgreementBalances::money((float) $v) . ' ₺';
@@ -31,11 +32,13 @@
                 @if ($agreement->notes) <span class="block pt-1">{{ $agreement->notes }}</span> @endif
             </p>
             <div class="flex flex-wrap gap-2">
-                <x-filament::button size="sm" wire:click="{{ $payAction }}">{{ $isSale ? 'Ödeme al' : 'Ödeme yap' }}</x-filament::button>
+                @if ($isOpen)
+                    <x-filament::button size="sm" wire:click="mountAction('newLedgerEntry', { type: '{{ $isSale ? \App\Models\PartyLedgerEntry::TYPE_SALE : \App\Models\PartyLedgerEntry::TYPE_PURCHASE }}' })">{{ $isSale ? '+ Teslim ettim' : '+ Teslim aldım' }}</x-filament::button>
+                @endif
+                <x-filament::button size="sm" wire:click="{{ $payAction }}">{{ $isSale ? '+ Ödeme aldım' : '+ Ödeme yaptım' }}</x-filament::button>
                 @if ($isOpen)
                     <x-filament::button size="sm" color="gray" wire:click="mountAction('addAgreementItems', { agreement: {{ $id }} })">+ Kalem ekle</x-filament::button>
                 @endif
-                <x-filament::button size="sm" color="gray" wire:click="showAgreementInStatement({{ $id }})">Dökümde gör</x-filament::button>
                 <x-filament::button size="sm" color="gray" wire:click="mountAction('editAgreement', { agreement: {{ $id }} })">Düzenle</x-filament::button>
                 <x-filament::button size="sm" color="gray" wire:click="mountAction('toggleAgreement', { agreement: {{ $id }} })">
                     {{ $isClosed ? 'Yeniden aç' : 'Anlaşmayı kapat' }}
@@ -94,7 +97,8 @@
                             <th class="py-1.5 pr-3 font-medium">Tarih</th>
                             <th class="py-1.5 pr-3 font-medium">Kalem</th>
                             <th class="py-1.5 pr-3 text-right font-medium">Miktar</th>
-                            <th class="py-1.5 text-right font-medium">Tutar</th>
+                            <th class="py-1.5 pr-3 text-right font-medium">Tutar</th>
+                            <th></th>
                         </tr>
                     </thead>
                 @endif
@@ -108,10 +112,19 @@
                                 @if ($projects !== []) <span class="text-gray-500 dark:text-gray-400">· {{ $projects[$d['project']] ?? '' }}</span> @endif
                             </td>
                             <td class="py-1.5 pr-3 text-right tabular-nums">{{ $d['qty'] }}</td>
-                            <td class="py-1.5 text-right tabular-nums">{{ $d['amount'] < 0 ? '−' : '' }}{{ $fmt($d['amount']) }}</td>
+                            <td class="py-1.5 pr-3 text-right tabular-nums">{{ $d['amount'] < 0 ? '−' : '' }}{{ $fmt($d['amount']) }}</td>
+                            <td class="py-1.5 text-right whitespace-nowrap">
+                                @if ($d['doc'] ?? null)
+                                    {{-- Bir belgede birden çok kalem olabilir: Düzelt belgenin tamamını açar. --}}
+                                    <button type="button" class="mr-2 text-primary-600 hover:underline dark:text-primary-400"
+                                        wire:click="mountAction('{{ $d['doc'][0] === 'purchase' ? 'editPurchase' : 'editSale' }}', { {{ $d['doc'][0] }}: {{ $d['doc'][1] }} })">Düzelt</button>
+                                    <button type="button" class="text-danger-600 hover:underline dark:text-danger-400"
+                                        wire:click="mountAction('deleteDocument', { {{ $d['doc'][0] }}: {{ $d['doc'][1] }} })">Sil</button>
+                                @endif
+                            </td>
                         </tr>
                     @empty
-                        <tr><td class="py-2 text-gray-500 dark:text-gray-400">Henüz teslimat yok.</td></tr>
+                        <tr><td class="py-2 text-gray-500 dark:text-gray-400" colspan="5">Henüz teslimat yok.</td></tr>
                     @endforelse
                 </tbody>
                 @if ($deliveries->isNotEmpty())
@@ -123,20 +136,21 @@
                                     @if ($total['agreed']) <div class="font-normal text-gray-500 dark:text-gray-400">{{ $total['agreed'] }}</div> @endif
                                 </td>
                                 <td class="py-2 pr-3 text-right tabular-nums">{{ $total['qty'] }}</td>
-                                <td class="py-2 text-right tabular-nums">{{ $total['amount'] < 0 ? '−' : '' }}{{ $fmt($total['amount']) }}</td>
+                                <td class="py-2 pr-3 text-right tabular-nums">{{ $total['amount'] < 0 ? '−' : '' }}{{ $fmt($total['amount']) }}</td>
+                                <td></td>
                             </tr>
                         @endforeach
                         <tr x-show="! @js(array_keys($deliveryTotals)).includes(p + '|' + k)" x-cloak>
-                            <td class="py-2 text-gray-500 dark:text-gray-400" colspan="4">Bu seçimde gelen mal yok.</td>
+                            <td class="py-2 text-gray-500 dark:text-gray-400" colspan="5">Bu seçimde gelen mal yok.</td>
                         </tr>
                     </tfoot>
                 @endif
             </table>
         </section>
 
-        <section x-data="{ open: false }">
+        <section x-data="{ open: true }">
             <button type="button" class="text-sm font-medium text-gray-950 dark:text-white" x-on:click="open = ! open">
-                <span x-text="open ? '▾' : '▸'">▸</span> Kalemler ({{ $agreement->items->count() }})
+                <span x-text="open ? '▾' : '▸'">▾</span> Kalemler ({{ $agreement->items->count() }})
             </button>
             <div x-show="open" x-cloak class="mt-2 overflow-x-auto">
                 <table class="w-full text-xs">
@@ -181,17 +195,18 @@
                                     <td class="py-1.5 pr-3 text-right tabular-nums">{{ $fmt($item->unit_price) }}</td>
                                 @endif
                                 <td class="py-1.5 text-right whitespace-nowrap">
-                                    @if ($isOpen && ! $closed)
-                                        @if (! $item->is_lump)
-                                            <button type="button" class="mr-2 text-primary-600 hover:underline dark:text-primary-400"
-                                                wire:click="mountAction('changeAgreementQuantity', { item: {{ $item->id }} })">Miktar</button>
-                                        @endif
+                                    @if ($isOpen && ! $closed && ! $item->is_lump && ! $item->isList())
+                                        <button type="button" class="mr-2 text-primary-600 hover:underline dark:text-primary-400"
+                                            wire:click="mountAction('changeAgreementQuantity', { item: {{ $item->id }} })">Miktarı düzelt</button>
+                                    @endif
+                                    {{-- Fiyatı düzelt (04.12): eski fiyatla kapanmış kalemde de — yanlış yazılmışsa gelenler yeniden hesaplanır. --}}
+                                    @if (! $item->is_lump && ($isOpen || $item->movements->isNotEmpty()))
                                         <button type="button" class="text-primary-600 hover:underline dark:text-primary-400"
-                                            wire:click="mountAction('changeAgreementPrice', { item: {{ $item->id }} })">Fiyat</button>
-                                        @if ($item->movements->isEmpty())
-                                            <button type="button" class="ml-2 text-danger-600 hover:underline dark:text-danger-400"
-                                                wire:click="mountAction('deleteAgreementItem', { item: {{ $item->id }} })">Sil</button>
-                                        @endif
+                                            wire:click="mountAction('fixAgreementPrice', { item: {{ $item->id }} })">Fiyatı düzelt</button>
+                                    @endif
+                                    @if ($isOpen && ! $closed && $item->movements->isEmpty())
+                                        <button type="button" class="ml-2 text-danger-600 hover:underline dark:text-danger-400"
+                                            wire:click="mountAction('deleteAgreementItem', { item: {{ $item->id }} })">Sil</button>
                                     @endif
                                 </td>
                             </tr>
@@ -202,17 +217,18 @@
         </section>
         </div>
 
-        <section x-data="{ open: false }">
+        <section x-data="{ open: true }">
             <button type="button" class="text-sm font-medium text-gray-950 dark:text-white" x-on:click="open = ! open">
-                <span x-text="open ? '▾' : '▸'">▸</span> {{ $isSale ? 'Tahsilatlar' : 'Ödemeler' }} ({{ $payments->count() }})
+                <span x-text="open ? '▾' : '▸'">▾</span> {{ $isSale ? 'Tahsilatlar' : 'Ödemeler' }} ({{ $payments->count() }})
             </button>
-            <table x-show="open" x-cloak class="mt-2 w-full text-xs">
+            <table x-show="open" class="mt-2 w-full text-xs">
                 @if ($payments->isNotEmpty())
                     <thead>
                         <tr class="border-b border-gray-200 text-left text-gray-500 dark:border-white/10 dark:text-gray-400">
                             <th class="py-1.5 pr-3 font-medium">Tarih</th>
                             <th class="py-1.5 pr-3 font-medium">Açıklama</th>
-                            <th class="py-1.5 text-right font-medium">Tutar</th>
+                            <th class="py-1.5 pr-3 text-right font-medium">Tutar</th>
+                            <th></th>
                         </tr>
                     </thead>
                 @endif
@@ -227,7 +243,13 @@
                                     <div class="text-gray-500 dark:text-gray-400">çek {{ $c }}</div>
                                 @endforeach
                             </td>
-                            <td class="py-1.5 text-right align-top tabular-nums">{{ $p['amount'] < 0 ? '−' : '' }}{{ $fmt($p['amount']) }}</td>
+                            <td class="py-1.5 pr-3 text-right align-top tabular-nums">{{ $p['amount'] < 0 ? '−' : '' }}{{ $fmt($p['amount']) }}</td>
+                            <td class="py-1.5 text-right align-top whitespace-nowrap">
+                                @if ($p['id'] ?? null)
+                                    <button type="button" class="text-primary-600 hover:underline dark:text-primary-400"
+                                        wire:click="mountAction('editLedgerEntry', { entry: {{ $p['id'] }} })">Düzelt / Sil</button>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr><td class="py-2 text-gray-500 dark:text-gray-400">Bu anlaşmaya bağlı {{ $isSale ? 'tahsilat' : 'ödeme' }} yok. Eski ödemeleri ekstrede "Bağla" ile bağlayabilirsin.</td></tr>
@@ -237,7 +259,8 @@
                     <tfoot>
                         <tr class="border-t border-gray-200 font-semibold text-gray-950 dark:border-white/10 dark:text-white">
                             <td class="py-2 pr-3" colspan="2">Toplam <span class="font-normal text-gray-500 dark:text-gray-400">({{ \App\Support\AgreementSummary::words($paid) }})</span></td>
-                            <td class="py-2 text-right tabular-nums">{{ $paid < 0 ? '−' : '' }}{{ $fmt($paid) }}</td>
+                            <td class="py-2 pr-3 text-right tabular-nums">{{ $paid < 0 ? '−' : '' }}{{ $fmt($paid) }}</td>
+                            <td></td>
                         </tr>
                     </tfoot>
                 @endif

@@ -84,8 +84,8 @@
             @endif
             @endif
             @if (\App\Support\Features::agreements() && $party->kind !== \App\Models\Party::KIND_EMPLOYEE)
-                <x-filament::button color="gray" icon="heroicon-o-hand-raised"
-                    wire:click="mountAction('newAgreement')">
+                <x-filament::button color="gray" icon="heroicon-o-hand-raised" tag="a"
+                    :href="\App\Filament\Resources\Agreements\AgreementResource::getUrl('create') . '?party=' . $party->id">
                     🤝 Anlaşma yap
                 </x-filament::button>
             @endif

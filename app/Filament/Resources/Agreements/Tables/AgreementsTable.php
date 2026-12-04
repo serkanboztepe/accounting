@@ -18,7 +18,7 @@ class AgreementsTable
         return $table
             ->defaultSort('agreement_date', 'desc')
             ->modifyQueryUsing(fn ($query) => $query->with(['party', 'project', 'items.product.unit', 'items.movements']))
-            ->recordUrl(fn (Agreement $record) => PartyResource::getUrl('edit', ['record' => $record->party_id]))
+            ->recordUrl(fn (Agreement $record) => PartyResource::getUrl('agreement', ['record' => $record->party_id, 'agreement' => $record->id]))
             ->deferFilters(false)
             ->columns([
                 TextColumn::make('title')->label('Ad')->searchable()->weight('medium'),
