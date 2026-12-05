@@ -773,9 +773,11 @@ class TradeDraft
     public static function daySummary(string $date): string
     {
         $isToday = $date === now(Reminder::TIMEZONE)->toDateString();
-        $sales = TradeDesk::salesSummary($date, $date);
+        // Ciro = "dünkü ciro" raporuyla AYNI hesap (veresiye satış dahil — Akkuş 05.12: kart 87.955, ertesi gün rapor 92.256 diyordu).
+        $day = Carbon::parse($date, Reminder::TIMEZONE);
+        $revenue = \App\Support\MonthlyResult::forRange($day, $day)['revenue'];
         $purchases = TradeDesk::purchaseSummary($date, $date);
-        $parts = ['ciro ' . Money::format($sales['total'])];
+        $parts = ['ciro ' . Money::format($revenue)];
         if ($purchases['total'] > 0) {
             $parts[] = 'alış ' . Money::format($purchases['total']);
         }

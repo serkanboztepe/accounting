@@ -73,7 +73,9 @@ class RevenueQuickAnswerTest extends TestCase
         $this->assertStringContainsString('• Ergenekon QA: 26.002 ₺ (nakit 5.950 · kart 20.052)', $text);
         $this->assertStringContainsString('• İzzetpaşa QA: 19.360 ₺ (nakit 4.500 · kart 14.860)', $text);
         $this->assertStringContainsString('• Satış — Onur Sünnetçi QA: 5.602 ₺', $text);
-        $this->assertStringContainsString('Nakit 19.700 ₺ · Kart 72.959 ₺', $text);
+        $this->assertStringContainsString('Nakit 19.700 ₺ · Kart 72.959 ₺ · Veresiye 5.602 ₺', $text, 'nakit + kart + veresiye = ciro (05.12)');
+        // Kayıt kartındaki "Bugün/10 Mart" satırı aynı hesap: veresiye dahil (Akkuş 05.12: kart 87.955, rapor 92.256).
+        $this->assertStringContainsString('ciro 98.261,00', \App\Services\Whatsapp\TradeDraft::daySummary('2031-03-10'));
         $this->assertStringNotContainsString('diğer', $text, 'satırlar toplamı tutuyor');
 
         $this->assertStringContainsString('Bugünkü ciro (11 Mart): 1.000 ₺', RevenueQuickAnswer::answer('bugünkü ciro'));

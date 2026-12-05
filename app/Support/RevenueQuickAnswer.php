@@ -91,7 +91,10 @@ final class RevenueQuickAnswer
             $lines[] = '• ' . (Features::places() ? 'Şubesiz / diğer' : 'Kasa / diğer') . ': ' . Money::format($rest, 0) . ' ₺';
         }
         if ($all['cash'] + $all['bank'] > 0) {
-            $lines[] = 'Nakit ' . Money::format($all['cash'], 0) . ' ₺ · Kart ' . Money::format($all['bank'], 0) . ' ₺';
+            // Nakit + kart + veresiye = ciro (05.12: veresiye ayrı yazılmayınca alt satır toplamı tutmuyordu).
+            $credit = round($all['revenue'] - $all['cash'] - $all['bank'], 2);
+            $lines[] = 'Nakit ' . Money::format($all['cash'], 0) . ' ₺ · Kart ' . Money::format($all['bank'], 0) . ' ₺'
+                . ($credit >= 0.01 ? ' · Veresiye ' . Money::format($credit, 0) . ' ₺' : '');
         }
 
         return implode("\n", $lines);
