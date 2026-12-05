@@ -329,13 +329,11 @@ class SalaryLedgerTest extends TestCase
         $name = 'Maaş Testi Yeni ' . self::letters();
         $this->ai($this->draft(['kind' => ExpenseExtractor::KIND_EMPLOYEE_SETTING, 'party_name' => $name, 'salary_amount' => 40000, 'salary_day' => 15]));
 
+        // 05.12: soru yok — bugün (7'si) başladı, maaş 15'inde → ilk maaş 8 günlük kıst, kartta yazar.
         $card = $this->send("$name personelim 40 bin ayın 15'i");
-        $this->assertStringContainsString('Maaş gününe 8 gün var, bu ay için ne yapayım?', $card);
-        $this->assertStringContainsString('*2* 8 günlük maaş yaz (10.666,67 ₺), ödemedim', $card);
-        $this->assertStringContainsString('bir gün önce ve o sabah 08:00', $card);
-
-        $card = $this->send('2');
-        $this->assertStringContainsString('İlk maaş: 15 Kasım\'da 10.666,67 ₺ (8 gün)', $card);
+        $this->assertStringNotContainsString('ne yapayım', $card);
+        $this->assertStringContainsString('İlk maaş: 15 Kasım, 8 gün → 10.666,67 ₺', $card);
+        $this->assertStringContainsString('bir gün önce ve o sabah hatırlatırım', $card);
         $this->send('evet');
 
         $p = Party::where('name', $name)->sole();
@@ -375,12 +373,12 @@ class SalaryLedgerTest extends TestCase
         $this->at('2026-11-20 12:00');
         $name = 'Maaş Testi Geç ' . self::letters();
         $this->ai($this->draft(['kind' => ExpenseExtractor::KIND_EMPLOYEE_SETTING, 'party_name' => $name, 'salary_amount' => 40000, 'salary_day' => 15]));
-        $this->assertStringContainsString("*3* 15 Aralık'ta tam maaş yaz", $this->send("$name personel 40 bin ayın 15'i"));
-        $this->assertStringContainsString('Bu ay maaş yazılmaz — ilk maaş 15 Ocak\'ta', $this->send('1'));
+        // 05.12: maaş günü geçmiş (20'sinde başladı, maaş 15'inde) → ilk maaş 15 Aralık, 25 günlük kıst; soru yok.
+        $this->assertStringContainsString('İlk maaş: 15 Aralık, 25 gün → 32.258,06 ₺', $this->send("$name personel 40 bin ayın 15'i"));
         $this->send('evet');
         $p = Party::where('name', $name)->sole();
         $this->assertSame('2026-12', $p->salary_first_month);
-        $this->assertSame(0.0, (float) $p->salary_first_amount);
+        $this->assertEqualsWithDelta(32258.06, (float) $p->salary_first_amount, 0.01);
     }
 
     public function test_job_catches_up_missed_day_in_same_month_only(): void

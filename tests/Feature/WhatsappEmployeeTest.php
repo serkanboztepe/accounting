@@ -55,14 +55,15 @@ class WhatsappEmployeeTest extends TestCase
     public function test_employee_setting_updates_card_and_creates_monthly_reminder(): void
     {
         $this->ai($this->draft(['kind' => ExpenseExtractor::KIND_EMPLOYEE_SETTING, 'party_name' => 'Personel Testi Ali',
-            'salary_amount' => 50000, 'salary_day' => 15]));
+            'salary_amount' => 50000, 'salary_day' => 15, 'date' => '2026-11-07']));
 
         $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-07 12:00', 'Europe/Istanbul'));
         $reply = $this->send("Ali personelim maaşı 50 bin ayın 15'i");
         $this->assertStringContainsString('Aylık maaş: 50.000,00', $reply);
         $this->assertStringContainsString("her ayın 15'i", $reply);
-        $this->assertStringContainsString('bu ay için ne yapayım?', $reply, 'maaş gününe gün var → ilk ay sorusu (plan v4)');
-        $this->assertStringContainsString("İlk maaş: 15 Kasım'da tam maaş", $this->send('3'));
+        // 05.12: "bu ay ne yapayım?" sorulmaz — 7'sinde başladı, maaş 15'inde → ilk maaş kıst, kartta yazar.
+        $this->assertStringNotContainsString('ne yapayım', $reply);
+        $this->assertStringContainsString('İlk maaş: 15 Kasım, 8 gün → 13.333,33 ₺', $reply);
         $this->assertStringContainsString('Maaş günü hatırlatması', $this->send('evet'));
 
         $party = Party::where('name', 'Personel Testi Ali')->firstOrFail();
@@ -320,7 +321,7 @@ class WhatsappEmployeeTest extends TestCase
             'event_date' => $day, 'repeat' => 'monthly']));
 
         $card = $this->send("Personel Testi Hikmet'in maaşını her ayın 20'si hatırlat");
-        $this->assertStringContainsString("Maaş günü: her ayın 20'i", $card);
+        $this->assertStringContainsString("Maaş günü: her ayın 20'si", $card);
         $this->send('evet');
 
         $this->assertSame(20, $party->fresh()->salary_day);

@@ -157,13 +157,10 @@ final class EmployeeDraft
             return 'Kimin? Adını yazar mısın?';
         }
         if ($d['kind'] === ExpenseExtractor::KIND_EMPLOYEE_SETTING) {
-            if (empty($d['salary_amount']) && empty($d['salary_day'])) {
-                return 'Aylık maaşı ne kadar, ayın kaçında ödüyorsun?';
-            }
-            // Maaş günü olmadan personel açılmaz (Tok 23.11: "Operatör Cevat aylık 65.000" günsüz kaydedildi → maaş hatırlatması da
-            // aylık maaş borcu da hiç oluşmadı). Kayıtlı personelin günü zaten varsa yalnız maaşı değişebilir.
-            if (empty($d['salary_day']) && ! self::party($d)?->salary_day) {
-                return 'Maaşını ayın kaçında ödüyorsun? (ör. ayın 5\'i)';
+            // Maaş günü sorulmaz (kullanıcı 05.12): söylenmediyse işe başladığı gün (tarih yoksa bugün) — 3 Aralık'ta başlayan her ayın
+            // 3'ünde alır. Yalnız maaş tutarı bilinmiyorsa sorulur. (Tok 23.11 Cevat günsüz kalmıştı; artık gün hep dolu.)
+            if (empty($d['salary_amount']) && ! self::party($d)?->salary_amount) {
+                return 'Aylık maaşı ne kadar?';
             }
 
             return self::firstChoiceNeeded($d) ? self::firstChoiceQuestion($d) : null;
@@ -187,8 +184,8 @@ final class EmployeeDraft
             if (! empty($d['salary_amount'])) {
                 $lines[] = '• Aylık maaş: ' . Money::format((float) $d['salary_amount']) . ' ₺';
             }
-            if (! empty($d['salary_day'])) {
-                $lines[] = '• Maaş günü: her ayın ' . (int) $d['salary_day'] . "'i — bir gün önce ve o sabah 08:00'de hatırlatırım";
+            if (($day = self::payday($d)) >= 1) {
+                $lines[] = '• Maaş günü: her ayın ' . $day . "'" . self::dayEnding($day) . " — bir gün önce ve o sabah hatırlatırım";
             }
             if (($first = self::firstChoiceLine($d)) !== null) {
                 $lines[] = $first;
@@ -229,7 +226,7 @@ final class EmployeeDraft
             $party->update(array_filter([
                 'is_employee' => true,
                 'salary_amount' => ! empty($d['salary_amount']) ? Money::store((float) $d['salary_amount']) : null,
-                'salary_day' => ! empty($d['salary_day']) ? (int) $d['salary_day'] : null,
+                'salary_day' => self::payday($d) ?: null,
             ], fn ($v) => $v !== null) + $first);
 
             $reminder = $party->salary_day && $phone ? self::syncReminder($party, $phone) : null;
@@ -556,16 +553,28 @@ final class EmployeeDraft
 
     // ── İlk kayıt sorusu (kullanıcı 07.11): maaş gününe gün varsa "bu ay ne yapayım?" ─────────────────────────────────────
 
-    /** Kayıt günü maaş günü değilse ve kişinin maaş geçmişi yoksa sorulur; mesajda söylendiyse (first_salary) sorulmaz. */
+    /**
+     * "Bu ay ne yapayım?" sorusu SORULMAZ (kullanıcı 05.12: "maaş peşin ödenmez, gereksiz soru sormayalım" — Tok Kemal İranlı: 3 Aralık'ta
+     * başladı, soru bugünden hesaplandı, "yeni başladı" cevabı ilk maaşı 3 Şubat'a attı). İlk maaş işe başlama gününden hesaplanır ve
+     * kartta yazar (autoFirst). Eski yol / panel için imza duruyor.
+     */
     public static function firstChoiceNeeded(array $d): bool
     {
-        if (($d['kind'] ?? null) !== ExpenseExtractor::KIND_EMPLOYEE_SETTING || ! empty($d['first_salary'])) {
+        return false;
+    }
+
+    /**
+     * Panel (personel kartı) "bu ay ne yapayım?" seçimi — panelde işe başlama tarihi alanı yok, seçim bugünden; WhatsApp'ta artık
+     * sorulmuyor (05.12). Panel davranışı değişmedi.
+     */
+    public static function panelChoiceNeeded(array $d): bool
+    {
+        if (! empty($d['first_salary'])) {
             return false;
         }
         $party = self::party($d);
         $day = (int) ($d['salary_day'] ?? $party?->salary_day);
         $salary = (float) ($d['salary_amount'] ?? $party?->salary_amount);
-        // Yalnız ilk kez personel olan (zaten personel olanın günü/maaşı değişince sorulmaz — Hikmet "her ayın 20'si").
         if ($day < 1 || $salary <= 0 || ($party && ($party->is_employee || $party->salary_first_month || SalaryLedger::state($party)['periods'] !== []))) {
             return false;
         }
@@ -574,19 +583,56 @@ final class EmployeeDraft
         return $today->day !== min($day, $today->daysInMonth);
     }
 
+    /** Yeni personelin ilk maaşı (soru yerine): başlama günü maaş gününe denk geliyorsa tam, değilse kıst. Mesajda söylendiyse o. */
+    private static function autoFirst(array $d): array
+    {
+        if (! empty($d['first_salary'])) {
+            return $d;
+        }
+        $party = self::party($d);
+        if ($party && ($party->is_employee || $party->salary_first_month || SalaryLedger::state($party)['periods'] !== [])) {
+            return $d; // zaten personel: gün/maaş değişikliği — ilk ay yok
+        }
+
+        return ['first_salary' => self::startDate($d)->day === self::payday($d) ? 'full' : 'partial'] + $d;
+    }
+
+    /** İşe başlama: taslağın tarihi ("3 Aralık'ta başladı", "dün", "yarın başlayacak"); yoksa bugün. */
+    private static function startDate(array $d): Carbon
+    {
+        return Carbon::parse($d['date'] ?? now(Reminder::TIMEZONE)->toDateString(), Reminder::TIMEZONE)->startOfDay();
+    }
+
+    /** Maaş günü: söylenen ya da kayıtlı; yoksa işe başladığı gün. */
+    public static function payday(array $d): int
+    {
+        return (int) ($d['salary_day'] ?? null ?: self::party($d)?->salary_day ?: self::startDate($d)->day);
+    }
+
+    private static function dayEnding(int $d): string
+    {
+        if ($d % 10 === 0) {
+            return $d === 20 ? 'si' : 'u';
+        }
+
+        return [1 => 'i', 2 => 'si', 3 => 'ü', 4 => 'ü', 5 => 'i', 6 => 'sı', 7 => 'si', 8 => 'i', 9 => 'u'][$d % 10];
+    }
+
     /** @return array{due: Carbon, days: int, partial: float, salary: float} */
     private static function firstChoicePlan(array $d): array
     {
         $party = self::party($d);
-        $day = (int) ($d['salary_day'] ?? $party?->salary_day);
+        $day = self::payday($d);
         $salary = (float) ($d['salary_amount'] ?? $party?->salary_amount);
-        $today = now(Reminder::TIMEZONE)->startOfDay();
-        $due = $today->copy()->day(min($day, $today->daysInMonth));
-        if ($due->lte($today)) {
-            $next = $today->copy()->startOfMonth()->addMonthNoOverflow();
+        // İşe başlama gününden (05.12; eskiden bugünden — Kemal: "29 gün" çıkıyordu, doğrusu tam ay). Maaş peşin değil: ilk maaş
+        // başlamadan SONRAKİ ilk maaş günü (3'ünde başlayıp maaşı 3'ünde → bir ay sonra).
+        $start = self::startDate($d);
+        $due = $start->copy()->day(min($day, $start->daysInMonth));
+        if ($due->lte($start)) {
+            $next = $start->copy()->startOfMonth()->addMonthNoOverflow();
             $due = $next->day(min($day, $next->daysInMonth));
         }
-        $days = (int) $today->diffInDays($due);
+        $days = (int) $start->diffInDays($due);
 
         return ['due' => $due, 'days' => $days, 'salary' => $salary,
             'partial' => round($salary / $due->daysInMonth * $days, 2)];
@@ -621,16 +667,17 @@ final class EmployeeDraft
 
     private static function firstChoiceLine(array $d): ?string
     {
+        $d = self::autoFirst($d);
         if (empty($d['first_salary']) || $d['first_salary'] === 'full' && empty($d['first_salary_amount'])) {
             return empty($d['first_salary']) ? null : '• İlk maaş: '
-                . SalaryLedger::suffix(self::firstChoicePlan($d)['due']->locale('tr')->translatedFormat('j F')) . ' tam maaş';
+                . self::firstChoicePlan($d)['due']->locale('tr')->translatedFormat('j F') . ', ' . Money::format(self::firstChoicePlan($d)['salary']) . ' ₺ (tam ay)';
         }
         $plan = self::firstChoicePlan($d);
         $date = $plan['due']->locale('tr')->translatedFormat('j F');
 
         return $d['first_salary'] === 'skip'
             ? '• Bu ay maaş yazılmaz — ilk maaş ' . SalaryLedger::suffix(self::firstChoiceAfter($plan['due']))
-            : '• İlk maaş: ' . SalaryLedger::suffix($date) . ' ' . Money::format(self::firstAmount($d, $plan)) . ' ₺ (' . $plan['days'] . ' gün), sonra tam maaş';
+            : '• İlk maaş: ' . $date . ', ' . $plan['days'] . ' gün → ' . Money::format(self::firstAmount($d, $plan)) . ' ₺; sonra her ay tam maaş';
     }
 
     private static function firstChoiceAfter(Carbon $due): string
@@ -688,8 +735,9 @@ final class EmployeeDraft
         if ($party->is_employee && $party->salary_auto) {
             return [];
         }
+        $d = self::autoFirst($d);
         $values = ['salary_auto' => true];
-        $day = (int) ($d['salary_day'] ?? $party->salary_day);
+        $day = self::payday($d); // söylenmediyse işe başladığı gün (05.12)
         if ($day >= 1 && (float) ($d['salary_amount'] ?? $party->salary_amount) > 0) {
             // İlk maaşın ayı her zaman yazılır: sabah işi bundan önceki ayı yazmaz (maaş günü geçtikten sonra kayıt → o ay yazılmaz;
             // maaş günü kayıt → o ay yazılmaz, kullanıcı 07.11 "yazılan kayıt tamam").

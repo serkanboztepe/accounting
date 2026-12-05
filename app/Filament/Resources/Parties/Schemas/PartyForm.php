@@ -70,7 +70,7 @@ class PartyForm
     private static function asksFirstSalary(Get $get, ?Party $record): bool
     {
         return $get('kind') === Party::KIND_EMPLOYEE && $get('salary_auto')
-            && \App\Services\Whatsapp\EmployeeDraft::firstChoiceNeeded(['kind' => \App\Services\Whatsapp\ExpenseExtractor::KIND_EMPLOYEE_SETTING,
+            && \App\Services\Whatsapp\EmployeeDraft::panelChoiceNeeded(['kind' => \App\Services\Whatsapp\ExpenseExtractor::KIND_EMPLOYEE_SETTING,
                 'salary_day' => (int) $get('salary_day'), 'salary_amount' => (float) $get('salary_amount'), 'party_id' => $record?->id]);
     }
 }

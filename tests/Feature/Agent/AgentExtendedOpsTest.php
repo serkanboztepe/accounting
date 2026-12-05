@@ -94,10 +94,14 @@ class AgentExtendedOpsTest extends TestCase
     {
         $this->assertStringContainsStringIgnoringCase('maaş', $this->issue(['kind' => 'employee_setting', 'party_name' => 'Ajan Testi Yusuf', 'new_party' => true]));
         $this->assertNull(Party::where('name', 'Ajan Testi Yusuf')->first());
-        // Tok 23.11 "Operatör Cevat aylık 65.000": maaş var, gün yok → günsüz kaydedilmez, gün sorulur.
-        $this->assertStringContainsString('ayın kaçında', $this->issue(['kind' => 'employee_setting', 'party_name' => 'Ajan Testi Yusuf', 'new_party' => true,
-            'salary_amount' => 65000]));
-        $this->assertNull(Party::where('name', 'Ajan Testi Yusuf')->first());
+        // 05.12 Tok Kemal İranlı: "3 Aralık'ta başladı, 35 bin" → maaş günü başladığı gün (3'ü), ilk maaş 3 Ocak TAM; soru yok.
+        $r = $this->save('evet', ['kind' => 'employee_setting', 'party_name' => 'Ajan Testi Kemal', 'new_party' => true,
+            'salary_amount' => 35000, 'date' => '2026-12-03']);
+        $this->assertTrue($r['ok'], ($r['reason'] ?? '') . $r['card']);
+        $this->assertStringContainsString("her ayın 3'ü", $r['card']);
+        $this->assertStringContainsString('İlk maaş: 3 Ocak, 35.000,00 ₺ (tam ay)', $r['card']);
+        $kemal = Party::where('name', 'Ajan Testi Kemal')->sole();
+        $this->assertEquals([3, '2027-01', null], [(int) $kemal->salary_day, $kemal->salary_first_month, $kemal->salary_first_amount]);
 
         $r = $this->save('evet', ['kind' => 'employee_setting', 'party_name' => 'Ajan Testi Yusuf', 'new_party' => true,
             'salary_amount' => 60000, 'salary_day' => 5, 'first_salary' => 'skip']);
