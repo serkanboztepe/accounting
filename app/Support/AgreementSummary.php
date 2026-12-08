@@ -94,6 +94,24 @@ final class AgreementSummary
                 . 'vade ' . $c->due_date?->format('d.m.Y') . ' · ' . AgreementBalances::money((float) $c->amount) . ' ₺'))->all(),
         ])->values();
 
+        // Toplu ödemeden ("Hepsi — en eski borçtan", 08.12) bu anlaşmaya düşen pay — tutar = pay, toplam paid() ile aynı.
+        if ($agreement->party) {
+            $spreadIds = collect(AgreementBalances::spread($agreement->party, (string) $agreement->direction)['entries'])
+                ->filter(fn (array $parts, $id) => is_int($id) && ($parts[$agreement->id] ?? 0) > 0.009);
+            if ($spreadIds->isNotEmpty()) {
+                $spreadRows = PartyLedgerEntry::with('checks')->whereKey($spreadIds->keys()->all())->get()->map(fn (PartyLedgerEntry $e) => [
+                    'id'     => $e->id,
+                    'date'   => $e->entry_date,
+                    'label'  => $e->typeLabel(),
+                    'method' => ActivityLog::PAYMENT_TYPES[$e->payment_type] ?? null,
+                    'desc'   => trim('Toplu ödemeden pay (toplam ' . AgreementBalances::money((float) $e->amount) . ' ₺)' . ($e->description ? ' — ' . $e->description : '')),
+                    'amount' => (float) $spreadIds[$e->id][$agreement->id],
+                    'checks' => [],
+                ]);
+                $payments = $payments->concat($spreadRows)->sortByDesc(fn (array $p) => $p['date']?->timestamp ?? 0)->values();
+            }
+        }
+
         $pending = AgreementBalances::pendingChecks($agreement);
 
         return [

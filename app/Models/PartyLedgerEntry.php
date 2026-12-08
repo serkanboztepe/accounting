@@ -89,6 +89,7 @@ class PartyLedgerEntry extends Model
         'purchase_id',
         'purchase_return_id',
         'agreement_id',
+        'spread',
         'entry_date',
         'due_date',
         'salary_period',
@@ -104,6 +105,7 @@ class PartyLedgerEntry extends Model
         'entry_date' => 'date',
         'due_date' => 'date',
         'amount'     => 'decimal:2',
+        'spread'     => 'boolean',
     ];
 
     /**

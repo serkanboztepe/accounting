@@ -41,6 +41,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use App\Support\Forms\AgreementPaymentChoice;
 use Filament\Schemas\Schema;
 
 class EditParty extends EditRecord
@@ -149,7 +151,10 @@ class EditParty extends EditRecord
             // "Anlaşmadan" sekmesinde kalem işaretlendiyse anlaşma dışı tutar boş bırakılabilir.
             MoneyInput::make('amount', 'Tutar')->required(fn (Get $get) => ! AgreementForm::anyTaken($get))
                 // "Hangisi için?" cümleleri tutara göre güncellensin (ödeme ve düzenleme).
-                ->live(onBlur: in_array($type, [null, PartyLedgerEntry::TYPE_PAYMENT], true)),
+                ->live(onBlur: in_array($type, [null, PartyLedgerEntry::TYPE_PAYMENT], true))
+                // Yeni ödemede hazır seçim: tek anlaşmanın kalanına eşitse o, değilse "Hepsi" (08.12).
+                ->afterStateUpdated(fn (Get $get, Set $set) => $type === PartyLedgerEntry::TYPE_PAYMENT
+                    ? AgreementPaymentChoice::autoSelect($get, $set, $this->record, PartyLedgerEntry::TYPE_PAYMENT) : null),
 
             Select::make('project_id')
                 ->label(Labels::project() . ' (opsiyonel)')
@@ -232,9 +237,9 @@ class EditParty extends EditRecord
             ->schema(fn (array $arguments): array => $this->withAgreementTabs(self::AGREEMENT_TYPES[$arguments['type'] ?? ''] ?? null, [
                 ...$this->ledgerFormSchema($arguments['type'] ?? null),
                 ...(($arguments['type'] ?? null) === PartyLedgerEntry::TYPE_PAYMENT
-                    ? [...$this->paymentMethodSchema(), $this->agreementChoiceField(PartyLedgerEntry::TYPE_PAYMENT)] : []),
+                    ? [...$this->paymentMethodSchema(), $this->agreementChoiceField(PartyLedgerEntry::TYPE_PAYMENT, spread: true)] : []),
             ], keep: ['entry_date']))
-            ->mountUsing(fn (?Schema $schema, array $arguments) => $this->fillWithAgreement($schema, $arguments))
+            ->mountUsing(fn (?Schema $schema, array $arguments) => $this->fillWithAgreement($schema, $arguments, $arguments['type'] ?? null))
             ->action(function (array $data, array $arguments, Action $action): void {
                 // "Anlaşmadan" sekmesinde işaretlenenler (Alım/Satış Yaptım) önce; anlaşma dışı tutar boşsa başka kayıt yok.
                 [$agreementLines, $agreementProject, $priceToRest, $data] = AgreementForm::extract($data);
@@ -245,12 +250,15 @@ class EditParty extends EditRecord
                 }
                 // Çekle ödeme (Faz 2.3): çeklerin toplamı ödeme tutarını tutmalı — tutmazsa kaydetmeden uyar.
                 $cheques = $this->chequesOrHalt($data, $action, 'ödeme');
-                $agreementId = \App\Support\Forms\AgreementPaymentChoice::agreementId($data['agreement_choice'] ?? null, $this->record->id);
-                unset($data['cheques'], $data['agreement_choice']);
+                $isPayment = ($arguments['type'] ?? null) === PartyLedgerEntry::TYPE_PAYMENT;
+                $agreementId = AgreementPaymentChoice::agreementId($data['agreement_choice'] ?? null, $this->record->id);
+                $spread = $isPayment && AgreementPaymentChoice::spreads($data['agreement_choice'] ?? null);
+                unset($data['cheques'], $data['agreement_choice'], $data[AgreementPaymentChoice::MANUAL]);
                 $entry = $this->record->ledgerEntries()->create([
                     ...$data,
                     'type' => $arguments['type'] ?? null,
-                    'agreement_id' => ($arguments['type'] ?? null) === PartyLedgerEntry::TYPE_PAYMENT ? $agreementId : null,
+                    'agreement_id' => $isPayment ? $agreementId : null,
+                    'spread' => $spread,
                 ]);
                 foreach ($cheques as $c) {
                     Check::create([
@@ -756,18 +764,28 @@ class EditParty extends EditRecord
         ];
     }
 
-    /** "Hangisi için?" — bu carinin anlaşmaları (Ödeme Yaptım / Ödeme Aldım / hareketi düzenle / Bağla). */
-    private function agreementChoiceField(\Closure|string $ledgerType, ?\Closure $editing = null): \Filament\Forms\Components\Radio
+    /** "Hangisi için?" — bu carinin anlaşmaları (Ödeme Yaptım / Ödeme Aldım / hareketi düzenle / Bağla); $spread: "Hepsi" seçeneği de. */
+    private function agreementChoiceField(\Closure|string $ledgerType, ?\Closure $editing = null, bool $spread = false): \Filament\Schemas\Components\Component
     {
-        return \App\Support\Forms\AgreementPaymentChoice::field(fn () => $this->record, $ledgerType, 'amount', $editing);
+        return $spread
+            ? AgreementPaymentChoice::fieldWithSpread(fn () => $this->record, $ledgerType, 'amount', $editing)
+            : AgreementPaymentChoice::field(fn () => $this->record, $ledgerType, 'amount', $editing);
     }
 
-    /** Özetten "Ödeme yap / al" ile açılınca anlaşma seçili gelir; diğer alanlar varsayılanlarıyla. */
-    private function fillWithAgreement(?Schema $schema, array $arguments): void
+    /**
+     * Özetten "Ödeme yap / al" ile açılınca anlaşma seçili gelir (elle seçilmiş sayılır); değilse ödeme/tahsilatta
+     * "Hepsi" seçeneği varsa o seçili gelir (08.12). Diğer alanlar varsayılanlarıyla.
+     */
+    private function fillWithAgreement(?Schema $schema, array $arguments, ?string $ledgerType = null): void
     {
         $schema?->fill();
-        if ($schema && ! empty($arguments['agreement'])) {
-            $schema->fill([...$schema->getRawState(), 'agreement_choice' => (string) $arguments['agreement']]);
+        if (! $schema) {
+            return;
+        }
+        if (! empty($arguments['agreement'])) {
+            $schema->fill([...$schema->getRawState(), 'agreement_choice' => (string) $arguments['agreement'], AgreementPaymentChoice::MANUAL => true]);
+        } elseif ($ledgerType && ($all = AgreementPaymentChoice::initialChoice($this->record, $ledgerType))) {
+            $schema->fill([...$schema->getRawState(), 'agreement_choice' => $all]);
         }
     }
 
@@ -787,18 +805,19 @@ class EditParty extends EditRecord
             ->modalWidth('2xl')
             ->fillForm(fn (array $arguments): array => [
                 'amount' => $this->ledgerEntryArg($arguments)?->amount,
-                'agreement_choice' => $this->ledgerEntryArg($arguments)?->agreement_id,
+                'agreement_choice' => $this->ledgerEntryArg($arguments)?->spread ? AgreementPaymentChoice::ALL : $this->ledgerEntryArg($arguments)?->agreement_id,
             ])
             ->schema(fn (array $arguments): array => [
                 Hidden::make('amount'),
-                $this->agreementChoiceField((string) $this->ledgerEntryArg($arguments)?->type, fn () => $this->ledgerEntryArg($arguments)),
+                $this->agreementChoiceField((string) $this->ledgerEntryArg($arguments)?->type, fn () => $this->ledgerEntryArg($arguments), spread: true),
             ])
             ->action(function (array $data, array $arguments): void {
                 $entry = $this->ledgerEntryArg($arguments);
                 if (! $entry || ! \App\Support\AgreementBalances::directionFor((string) $entry->type)) {
                     return;
                 }
-                $entry->update(['agreement_id' => \App\Support\Forms\AgreementPaymentChoice::agreementId($data['agreement_choice'] ?? null, $this->record->id)]);
+                $entry->update(['agreement_id' => AgreementPaymentChoice::agreementId($data['agreement_choice'] ?? null, $this->record->id),
+                    'spread' => AgreementPaymentChoice::spreads($data['agreement_choice'] ?? null)]);
                 Notification::make()->success()->title('Kaydedildi')->send();
             });
     }
@@ -812,10 +831,11 @@ class EditParty extends EditRecord
         return Action::make('newCollection')
             ->modalHeading(fn (): string => 'Ödeme Aldım · ' . $this->record->name . ' borcu azalır')
             ->modalSubmitActionLabel('Kaydet')
-            ->mountUsing(fn (?Schema $schema, array $arguments) => $this->fillWithAgreement($schema, $arguments))
+            ->mountUsing(fn (?Schema $schema, array $arguments) => $this->fillWithAgreement($schema, $arguments, PartyLedgerEntry::TYPE_COLLECTION))
             ->schema([
                 DatePicker::make('entry_date')->label('Tarih')->default(now())->required(),
-                MoneyInput::make('amount', 'Tutar')->live(onBlur: true),
+                MoneyInput::make('amount', 'Tutar')->live(onBlur: true)
+                    ->afterStateUpdated(fn (Get $get, Set $set) => AgreementPaymentChoice::autoSelect($get, $set, $this->record, PartyLedgerEntry::TYPE_COLLECTION)),
                 Select::make('payment_type')
                     ->label('Ödeme Yöntemi')
                     ->options(array_filter([
@@ -836,14 +856,15 @@ class EditParty extends EditRecord
                     ->searchable()
                     ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
                     ->visible(fn () => \App\Support\Features::places()),
-                $this->agreementChoiceField(PartyLedgerEntry::TYPE_COLLECTION),
+                $this->agreementChoiceField(PartyLedgerEntry::TYPE_COLLECTION, spread: true),
                 TextInput::make('description')->label('Açıklama')->maxLength(255)->columnSpanFull(),
                 Textarea::make('notes')->label('Not')->rows(2)->columnSpanFull(),
             ])
             ->action(function (array $data, Action $action): void {
                 $cheques = $this->chequesOrHalt($data, $action, 'tahsilat');
                 $entry = $this->record->ledgerEntries()->create([
-                    'agreement_id' => \App\Support\Forms\AgreementPaymentChoice::agreementId($data['agreement_choice'] ?? null, $this->record->id),
+                    'agreement_id' => AgreementPaymentChoice::agreementId($data['agreement_choice'] ?? null, $this->record->id),
+                    'spread'       => AgreementPaymentChoice::spreads($data['agreement_choice'] ?? null),
                     'entry_date'   => $data['entry_date'],
                     'amount'       => $data['amount'],
                     'project_id'   => $data['project_id'] ?? null,
@@ -1140,12 +1161,12 @@ class EditParty extends EditRecord
                     'notes'       => $entry->notes,
                     'due_date'    => $entry->due_date,
                     'type'        => $entry->type,
-                    'agreement_choice' => $entry->agreement_id ?? \App\Support\Forms\AgreementPaymentChoice::OTHER,
+                    'agreement_choice' => $entry->spread ? AgreementPaymentChoice::ALL : ($entry->agreement_id ?? AgreementPaymentChoice::OTHER),
                 ];
             })
             ->schema(fn (array $arguments): array => [
                 ...$this->ledgerFormSchema(),
-                $this->agreementChoiceField(fn (Get $get) => $get('type'), fn () => $this->ledgerEntryArg($arguments)),
+                $this->agreementChoiceField(fn (Get $get) => $get('type'), fn () => $this->ledgerEntryArg($arguments), spread: true),
             ])
             ->action(function (array $data, array $arguments): void {
                 $entry = PartyLedgerEntry::findOrFail($arguments['entry']);
@@ -1159,10 +1180,11 @@ class EditParty extends EditRecord
                 }
 
                 if (array_key_exists('agreement_choice', $data)) {
-                    $data['agreement_id'] = \App\Support\AgreementBalances::directionFor((string) $entry->type)
-                        ? \App\Support\Forms\AgreementPaymentChoice::agreementId($data['agreement_choice'], $this->record->id) : null;
+                    $linkable = \App\Support\AgreementBalances::directionFor((string) $entry->type) !== null;
+                    $data['agreement_id'] = $linkable ? AgreementPaymentChoice::agreementId($data['agreement_choice'], $this->record->id) : null;
+                    $data['spread'] = $linkable && AgreementPaymentChoice::spreads($data['agreement_choice']);
                 }
-                unset($data['agreement_choice']);
+                unset($data['agreement_choice'], $data[AgreementPaymentChoice::MANUAL]);
                 $entry->update($data);
             })
             ->extraModalFooterActions(fn (Action $action): array => [

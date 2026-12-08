@@ -82,6 +82,9 @@ class PartyStatement
             ->where('type', PartyLedgerEntry::TYPE_SALE_RETURN)
             ->pluck('sale_id')->filter()->unique()->all();
 
+        // Toplu ödemelerin ("Hepsi — en eski borçtan") anlaşmalara düşen payları: etiket + anlaşma süzgeci (08.12).
+        $spreadShares = self::spreadShares($party, $ledgerEntries);
+
         foreach ($ledgerEntries as $entry) {
             $amount  = (float) $entry->amount;
             $isDebit = $entry->direction === PartyLedgerEntry::DIRECTION_DEBIT;
@@ -120,6 +123,10 @@ class PartyStatement
             $row['ledger_type'] = $entry->type;
             $row['agreement_title'] = $entry->agreement?->title;
             $row['agreement_id'] = $entry->agreement_id;
+            if ($entry->spread) {
+                $row['spread_parts'] = $spreadShares[$entry->id] ?? [];
+                $row['agreement_title'] = self::spreadTitle($row['spread_parts']);
+            }
             $row['document'] = collect(self::DOCUMENT_COLUMNS)->filter(fn ($c) => $entry->{$c})->map(fn ($c) => [$c, (int) $entry->{$c}])->first();
             $rows[] = $row;
         }
@@ -312,7 +319,8 @@ class PartyStatement
         foreach ($rows as $r) {
             $parts = [];
             if (AgreementBalances::directionFor((string) ($r['ledger_type'] ?? ''))) {
-                $parts = ($r['agreement_id'] ?? null) ? [(int) $r['agreement_id'] => $r['borc'] + $r['alacak']] : [];
+                $parts = array_key_exists('spread_parts', $r) ? $r['spread_parts']
+                    : (($r['agreement_id'] ?? null) ? [(int) $r['agreement_id'] => $r['borc'] + $r['alacak']] : []);
             } elseif ($r['document'] ?? null) {
                 $parts = $docParts[$r['document'][0]][$r['document'][1]] ?? [];
             }
@@ -328,6 +336,37 @@ class PartyStatement
         }
 
         return $out;
+    }
+
+    /**
+     * Toplu ödeme satırı → [anlaşma id → pay] (AgreementBalances::spread; anlaşma yoksa boş).
+     *
+     * @return array<int, array<int, float>>
+     */
+    private static function spreadShares(Party $party, \Illuminate\Support\Collection $entries): array
+    {
+        if (! $entries->contains(fn (PartyLedgerEntry $e) => $e->spread)) {
+            return [];
+        }
+        $out = [];
+        foreach ([\App\Models\Agreement::DIRECTION_PURCHASE, \App\Models\Agreement::DIRECTION_SALE] as $direction) {
+            foreach (AgreementBalances::spread($party, $direction)['entries'] as $id => $parts) {
+                $out[$id] = $parts;
+            }
+        }
+
+        return $out;
+    }
+
+    /** "Toplu: Kapı 80.000 · Mermer 120.000" — hiç anlaşmaya düşmediyse "Toplu ödeme". */
+    private static function spreadTitle(array $parts): string
+    {
+        if ($parts === []) {
+            return 'Toplu ödeme';
+        }
+        $titles = \App\Models\Agreement::whereIn('id', array_keys($parts))->pluck('title', 'id');
+
+        return 'Toplu: ' . collect($parts)->map(fn ($amount, $id) => ($titles[$id] ?? 'Anlaşma') . ' ' . AgreementBalances::money($amount))->implode(' · ');
     }
 
     protected static function row($date, string $label, ?string $desc, float $borc, float $alacak, ?int $projectId = null, ?string $projectName = null, ?int $entryId = null, bool $editable = false, ?int $saleId = null, bool $saleHasReturns = false, ?int $saleReturnId = null, ?int $purchaseId = null): array
