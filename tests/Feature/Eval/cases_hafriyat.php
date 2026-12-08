@@ -81,4 +81,14 @@ return [
         ], 'expect' => ['balance' => ['@party:Ali Boztepe' => 26000]]],
     $c('hf-dokum', [$s('Ali Boztepe döküm')],
         ['reply_not' => ['Kimin hesap'], 'no_new_draft' => true]),
+    // Yön geçmişten (Tok 07.12, kullanıcı 08.12): ekinsiz cümle + o kişiyle aynı iş hep alış → alış, sorma; işletmenin genel işi ("hafriyatçı kepçe
+    // satar") geçmişi ezmez. Kişinin nakliye satışları ekskavatör yönünü değiştirmez.
+    ['id' => 'tok-engin-ekskavator-gecmis-alis', 'firm' => 'tok', 'group' => 'capability', 'seed' => 'tok-engin-ekskavator',
+        'steps' => [$s("Engin doğan Eskavator dün tarihli Şeref Paşa'nın orada çalıştı 1 gün 15000",
+            ['draft' => ['kind' => ['purchase', 'trade_purchase'], 'party_id' => '@party:Engin Doğan', 'amount' => 15000]]), $s('evet')],
+        'expect' => ['balance' => ['@party:Engin Doğan' => -28000]]],
+    // Geçmiş yok + iki yöne gidebilen iş + ek yok → yön sorulur, kayıt açılmaz.
+    ['id' => 'tok-yon-gecmissiz-sor', 'firm' => 'tok', 'group' => 'capability',
+        'steps' => [$s('Hakan Kaya ekskavatör dün 1 gün çalıştı 15000', ['no_new_draft' => true, 'reply_any' => ['alış', 'sana yaptı', 'ona yaptın']])],
+        'expect' => ['saved' => ['ledger' => 0, 'sales' => 0]]],
 ];
