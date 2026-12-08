@@ -42,8 +42,12 @@ final class AgentCard
         if (isset(self::PAYMENT_LABELS[$d['payment_type'] ?? '']) && in_array($kind, [ExpenseExtractor::KIND_PAYMENT, ExpenseExtractor::KIND_COLLECTION], true)) {
             $parts[] = self::PAYMENT_LABELS[$d['payment_type']];
         }
-        if (! empty($d['agreement_id']) && ($title = \App\Models\Agreement::whereKey($d['agreement_id'])->value('title'))) {
-            $parts[] = 'anlaşma: ' . mb_strimwidth((string) $title, 0, 40, '…');
+        if (! empty($d['agreement_id']) && ($agreement = \App\Models\Agreement::find($d['agreement_id']))) {
+            $parts[] = 'anlaşma: ' . mb_strimwidth(\App\Support\AgreementBalances::shortLabel($agreement), 0, 40, '…');
+        }
+        // Toplu ödeme: hangi anlaşmaya ne düşeceği (panel önizlemesiyle aynı cümle; öneri anında hesaplanır — OperationAdapter).
+        if (! empty($d['agreement_spread']) && ! empty($d['spread_preview'])) {
+            $parts[] = 'toplu (en eski borçtan): ' . $d['spread_preview'];
         }
         $place = ! empty($d['project_id']) ? Project::whereKey($d['project_id'])->value('name')
             : (! empty($d['project_name']) ? $d['project_name'] . ' (yeni)' : null);

@@ -3332,6 +3332,9 @@ class WhatsappWebhookController extends Controller
                 'party_id' => $party->id,
                 'project_id' => $projectId,
                 'agreement_id' => $agreementId, // yalnız ödeme / tahsilatta dolu ("Hangisi için?")
+                // Toplu ödeme (08.12): anlaşmalara en eski borçtan gösterimde dağılır (AgreementBalances::spread).
+                'spread' => $agreementId === null && ! empty($d['agreement_spread'])
+                    && in_array($kind, [ExpenseExtractor::KIND_PAYMENT, ExpenseExtractor::KIND_COLLECTION], true),
                 'entry_date' => $d['date'] ?? now()->format('Y-m-d'),
                 // Ödeme tarihi yalnız satış / alacak-borç kaydında (o sabah hatırlatılır, ödendiyse hatırlatılmaz).
                 'due_date' => in_array($kind, [ExpenseExtractor::KIND_SALE, ExpenseExtractor::KIND_DEBT_NOTE, ExpenseExtractor::KIND_PURCHASE], true)

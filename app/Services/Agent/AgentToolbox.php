@@ -142,6 +142,7 @@ final class AgentToolbox
                 'payments_skipped' => ['type' => ['boolean', 'null'], 'description' => 'agreement: sistem ödeme tutarlarını sordu ve müşteri ödeme olmadığını / geçilmesini söyledi'],
                 'replace' => ['type' => ['string', 'null'], 'enum' => ['replace', 'separate', null], 'description' => 'agreement: aynı kişiyle açık anlaşma varken — replace = eskisinin yerine (eskiler kapanır) · separate = ayrı anlaşma (müşteri söylediyse)'],
                 'no_agreement' => ['type' => ['boolean', 'null'], 'description' => 'payment/collection: kişinin açık anlaşması var ama müşteri bu paranın anlaşma dışı olduğunu söyledi'],
+                'agreement_spread' => ['type' => ['boolean', 'null'], 'description' => 'payment/collection: müşteri parayı birden çok anlaşmaya/borca toplu verdi ("hepsine", "toplu", "kalanına say") — en eski borçtan dağıtılır. Anlaşma söylenmediyse sistem kendisi seçer; vermen gerekmez'],
                 'purchase_confirmed' => ['type' => ['boolean', 'null'], 'description' => 'purchase: sistem "bu kişi müşterin" dedi, müşteri gerçekten ondan aldığını söyledi'],
                 'payee_answered' => ['type' => ['boolean', 'null'], 'description' => 'expense + unnamed_payee: sistem "bu para X\'e mi gitti" dedi, müşteri ayrı gider dedi'],
                 'stock_done' => ['type' => ['boolean', 'null'], 'description' => 'goods_name: müşteri bu malın stoğunu tutmadığını söyledi'],

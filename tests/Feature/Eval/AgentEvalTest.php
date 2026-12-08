@@ -211,8 +211,13 @@ class AgentEvalTest extends TestCase
                 'title' => $a['title'], 'agreement_date' => $a['date'], 'status' => 'open']);
             foreach ($a['items'] as $i => $item) {
                 $product = \App\Models\Product::firstOrCreate(['name' => $item['name']], ['type' => \App\Models\Product::TYPE_SERVICE, 'is_active' => true]);
-                $ag->items()->create(['product_id' => $product->id, 'quantity' => $item['quantity'], 'unit_price' => $item['unit_price'],
+                $created = $ag->items()->create(['product_id' => $product->id, 'quantity' => $item['quantity'], 'unit_price' => $item['unit_price'],
                     'amount' => $item['quantity'] * $item['unit_price'], 'is_lump' => false, 'sort' => $i]);
+                // Gelen miktar (toplu ödeme vakaları, 08.12): anlaşmadan teslim → borç oluşur.
+                if (! empty($item['delivered'])) {
+                    \App\Support\AgreementDesk::deliver($ag->party, $ag->direction, [['agreement_item_id' => $created->id, 'quantity' => $item['delivered']]],
+                        $item['delivered_on'] ?? $a['date']);
+                }
             }
         }
         foreach ($state['checks'] ?? [] as $c) {

@@ -147,6 +147,22 @@ final class OperationAdapter
         $purpose = in_array($e['purpose'] ?? null, self::PURPOSES, true) ? $e['purpose'] : null;
 
         // Anlaşması olan kişiye para: hangi anlaşmaya sayılacağı her seferinde sorulur (kullanıcı 26.10); proje anlaşmadan gelir.
+        // Toplu ödeme (kullanıcı 08.12, panelle aynı): borçlu 2+ kalem varken anlaşma söylenmediyse sorulmaz — tutar tek kalemin
+        // kalanına tam eşitse o kalem, değilse "Hepsi — en eski borçtan" (kartta dağılım yazılır, müşteri düzeltebilir).
+        if (in_array($kind, [ExpenseExtractor::KIND_PAYMENT, ExpenseExtractor::KIND_COLLECTION], true) && $party
+            && empty($e['agreement_id']) && empty($e['no_agreement']) && empty($e['agreement_spread']) && ($purpose ?? null) !== 'on_behalf'
+            && \App\Services\Whatsapp\PaymentAgreementChoice::applies($d)) {
+            $ledgerType = $kind === ExpenseExtractor::KIND_PAYMENT ? \App\Models\PartyLedgerEntry::TYPE_PAYMENT : \App\Models\PartyLedgerEntry::TYPE_COLLECTION;
+            if (\App\Support\AgreementBalances::spreadChoice($party, $ledgerType) !== null) {
+                $exact = collect(\App\Support\AgreementBalances::choices($party, $ledgerType))
+                    ->first(fn (array $c) => abs($c['balance'] - $amount) < 0.01);
+                match (true) {
+                    $exact !== null && $exact['id'] !== null => $e['agreement_id'] = $exact['id'],
+                    $exact !== null => $e['no_agreement'] = true,
+                    default => $e['agreement_spread'] = true,
+                };
+            }
+        }
         if (in_array($kind, [ExpenseExtractor::KIND_PAYMENT, ExpenseExtractor::KIND_COLLECTION], true) && $party) {
             if (! empty($e['agreement_id'])) {
                 $agreement = \App\Models\Agreement::where('party_id', $party->id)->whereKey((int) $e['agreement_id'])->first();
@@ -160,6 +176,15 @@ final class OperationAdapter
                 if (\App\Support\AgreementBalances::balance($agreement) < $amount - 0.01) {
                     $warnings[] = 'Bu para "' . mb_strimwidth((string) $agreement->title, 0, 40, '…') . '" anlaşmasına önden yazılır; iş/mal geldikçe ondan düşer, ayrı borç doğmaz.';
                 }
+            } elseif (! empty($e['agreement_spread'])) {
+                $ledgerType = $kind === ExpenseExtractor::KIND_PAYMENT ? \App\Models\PartyLedgerEntry::TYPE_PAYMENT : \App\Models\PartyLedgerEntry::TYPE_COLLECTION;
+                if (\App\Support\AgreementBalances::spreadChoice($party, $ledgerType) === null) {
+                    return self::fail($party->name . ' için toplu dağıtılacak 2+ borçlu kalem yok; agreement_id ya da no_agreement ver.');
+                }
+                $d['agreement_spread'] = true;
+                $d['agreement_choice_done'] = true;
+                // Dağılım cümlesi öneri anında yazılır — kayıttan sonra yeniden çizilen kart kendi ödemesini iki kez saymasın.
+                $d['spread_preview'] = \App\Support\AgreementBalances::spreadPreview($party, $ledgerType, $amount);
             } elseif (! empty($e['no_agreement'])) {
                 $d['agreement_choice_done'] = true;
             } elseif ($purpose !== 'on_behalf' && \App\Services\Whatsapp\PaymentAgreementChoice::applies($d)) {
@@ -178,7 +203,7 @@ final class OperationAdapter
                 $d['agreement_choice_done'] = true;
             }
             $owed = max(0.0, -$balance);
-            if ($purpose === null && empty($d['agreement_id'])) {
+            if ($purpose === null && empty($d['agreement_id']) && empty($d['agreement_spread'])) {
                 if ($owed >= $amount - 0.01) {
                     $purpose = 'debt'; // kayıtlı borcu var ve ödeme ona sığıyor
                 } else {
@@ -191,7 +216,7 @@ final class OperationAdapter
             if ($purpose === 'debt' && empty($d['agreement_id'])) {
                 // Kayıtlı borcu aşan "borç ödemesi" eski yolda sessizce eksik borcu yazıyordu — ajan yolunda açıkça önerilir.
                 $d['debt_repayment'] = true;
-            } elseif (! empty($d['agreement_id'])) {
+            } elseif (! empty($d['agreement_id']) || ! empty($d['agreement_spread'])) {
                 $d = array_merge($d, ['payment_purpose' => null, 'advance' => false]); // anlaşmanın parası: avans değil, anlaşmaya yazılır
             } elseif ($purpose === 'on_behalf') {
                 // Müşteri adına üçüncü kişiye ödeme (harç, fatura): o kişinin hesabına ödeme; maliyet değil, avans değil (OnBehalfChoice).

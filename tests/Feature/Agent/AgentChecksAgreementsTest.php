@@ -166,6 +166,36 @@ class AgentChecksAgreementsTest extends TestCase
         $this->assertSame([$agreement->id, $project->id], [$row->agreement_id, $row->project_id]);
     }
 
+    /** Toplu ödeme (08.12, panelle aynı): borçlu 2+ anlaşma, anlaşma söylenmedi → sorulmaz, en eski borçtan; tam eşit tutar → o anlaşma. */
+    public function test_payment_without_agreement_spreads_oldest_first_or_picks_exact_match(): void
+    {
+        $party = Party::create(['name' => 'Toplu Ödeme Testi Yapı']);
+        $make = function (string $title, float $price, string $date) use ($party): Agreement {
+            $product = \App\Models\Product::create(['name' => 'Toplu ' . $title, 'type' => \App\Models\Product::TYPE_SERVICE, 'is_active' => true]);
+            $a = \App\Support\AgreementDesk::create($party, ['direction' => 'purchase', 'agreement_date' => $date, 'title' => $title,
+                'lines' => [['product_id' => $product->id, 'quantity' => 1, 'unit_price' => $price]]])->loadForCard();
+            \App\Support\AgreementDesk::deliver($party, 'purchase', [['agreement_item_id' => $a->items[0]->id, 'quantity' => 1]], '2026-11-09');
+
+            return $a;
+        };
+        $kapi = $make('Kapı', 80000, '2026-10-01');
+        $mermer = $make('Mermer', 120000, '2026-10-15');
+
+        $p = $this->propose($this->rec(['kind' => 'payment', 'party_id' => $party->id, 'amount' => 120000]));
+        $this->assertTrue($p['ok'], json_encode($p, JSON_UNESCAPED_UNICODE));
+        $this->assertStringContainsString('anlaşma: Mermer', $p['card'], 'tutar Mermer\'in kalanına eşit');
+
+        $r = $this->save('evet', $this->rec(['kind' => 'payment', 'party_id' => $party->id, 'amount' => 150000]));
+        $this->assertTrue($r['ok'], ($r['reason'] ?? '') . $r['card']);
+        $this->assertStringContainsString('toplu (en eski borçtan): Kapı: 80.000 kapanır ✅ · Mermer: 70.000 düşer, 50.000 kalır', $r['card']);
+        $this->assertStringNotContainsStringIgnoringCase('avans', $r['card']);
+        $row = PartyLedgerEntry::where('party_id', $party->id)->where('type', 'odeme')->sole();
+        $this->assertTrue($row->spread);
+        $this->assertNull($row->agreement_id);
+        $this->assertEqualsWithDelta(0, \App\Support\AgreementBalances::balance($kapi->fresh()), 0.01);
+        $this->assertEqualsWithDelta(50000, \App\Support\AgreementBalances::balance($mermer->fresh()), 0.01);
+    }
+
     /** Satılan iş/mal geri geldi: asıl satış durur, yanına iade yazılır. */
     public function test_return_adds_a_return_row_next_to_the_original_sale(): void
     {

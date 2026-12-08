@@ -261,7 +261,7 @@ final class DraftGaps
     public static function needsPaymentChoice(array $d): bool
     {
         if (self::kind($d) !== ExpenseExtractor::KIND_PAYMENT || ! empty($d['advance']) || ! empty($d['debt_repayment']) || self::missingParty($d)
-            || OnBehalfChoice::isOnBehalf($d) || ! empty($d['agreement_id'])
+            || OnBehalfChoice::isOnBehalf($d) || ! empty($d['agreement_id']) || ! empty($d['agreement_spread'])
             || self::activeContracts(self::party($d))->isNotEmpty()) {
             return false; // sözleşmeli cari: ödeme sözleşmeye gider
         }
