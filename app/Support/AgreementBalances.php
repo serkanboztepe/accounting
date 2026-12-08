@@ -303,12 +303,29 @@ final class AgreementBalances
         return implode(' · ', $parts);
     }
 
-    /** "Demir (A Blok)" */
+    /** "Demir (A Blok)"; aynı kişide aynı adlı başka anlaşma varsa tarihle: "Su Tesisatı (29.10, Barbaros)". */
     public static function label(Agreement $agreement): string
     {
-        $project = $agreement->project?->name;
+        $extra = array_filter([self::sameNameDate($agreement), $agreement->project?->name]);
 
-        return $agreement->title . ($project ? ' (' . $project . ')' : '');
+        return $agreement->title . ($extra ? ' (' . implode(', ', $extra) . ')' : '');
+    }
+
+    /** Projesiz kısa ad (ekstre etiketi): "Demir"; aynı adlı başka anlaşma varsa "Su Tesisatı (29.10)". */
+    public static function shortLabel(Agreement $agreement): string
+    {
+        $date = self::sameNameDate($agreement);
+
+        return $agreement->title . ($date ? ' (' . $date . ')' : '');
+    }
+
+    /** Kullanıcı 08.12 (Düzgün Yıldırım'da 3 "Su Tesisatı"): ad tekse null; değilse anlaşma tarihi (bu yıl "29.10", değilse "29.10.2025"). */
+    private static function sameNameDate(Agreement $agreement): ?string
+    {
+        $duplicate = Agreement::where('party_id', $agreement->party_id)->where('title', $agreement->title)->whereKeyNot($agreement->id)->exists();
+        $date = $agreement->agreement_date;
+
+        return $duplicate && $date ? $date->format($date->year === now()->year ? 'd.m' : 'd.m.Y') : null;
     }
 
     public static function otherLabel(string $direction): string

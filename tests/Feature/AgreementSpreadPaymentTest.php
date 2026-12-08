@@ -226,6 +226,32 @@ class AgreementSpreadPaymentTest extends TestCase
         $this->assertEqualsWithDelta(0, $this->balanceOf($cam), 0.01);
         $this->assertEqualsWithDelta(30000, AgreementBalances::forParty($this->party)['other'][Agreement::DIRECTION_PURCHASE], 0.01);
         $this->assertEqualsWithDelta(-30000, PartyStatement::build($this->party)['balance'], 0.01, 'cari toplamı');
+        $tag = collect(PartyStatement::build($this->party)['rows'])->firstWhere('ledger_type', PartyLedgerEntry::TYPE_PAYMENT)['agreement_title'];
+        $this->assertSame('Toplu: Cam Balkon 35.000 · Diğer alışlar 15.000', $tag, 'Diğer\'e düşen de etikette');
+    }
+
+    /** Düzgün Yıldırım (08.12): üç "Su Tesisatı" — aynı adlı anlaşmalar tarihle ayrılır (liste, önizleme, ekstre); tek ad değişmez. */
+    public function test_same_name_agreements_get_date(): void
+    {
+        $old = $this->agreement('Su Tesisatı', 100000, 40);
+        $new = $this->agreement('Su Tesisatı', 300000, 10);
+        $kapi = $this->agreement('Kapı', 50000, 5);
+        $d1 = $old->agreement_date->format('d.m');
+        $d2 = $new->agreement_date->format('d.m');
+
+        $this->assertSame("Su Tesisatı ($d1, SP Test Şantiye)", AgreementBalances::label($old));
+        $this->assertSame('Kapı (SP Test Şantiye)', AgreementBalances::label($kapi), 'ad tekse tarih yok');
+
+        $this->pay(250000);
+        $tag = collect(PartyStatement::build($this->party)['rows'])->firstWhere('ledger_type', PartyLedgerEntry::TYPE_PAYMENT)['agreement_title'];
+        $this->assertSame("Toplu: Su Tesisatı ($d1) 100.000 · Su Tesisatı ($d2) 150.000", $tag);
+
+        $page = $this->page()->mountAction('newLedgerEntry', ['type' => PartyLedgerEntry::TYPE_PAYMENT])
+            ->set('mountedActions.0.data.amount', '200.000,00');
+        $options = $this->choiceOptions($page);
+        $this->assertStringStartsWith("Su Tesisatı ($d2, SP Test Şantiye): 150.000 borcun vardı", $options[$new->id]);
+        $this->assertSame("Hepsi — en eski borçtan başla: Su Tesisatı ($d2, SP Test Şantiye): 150.000 kapanır ✅ · Kapı (SP Test Şantiye): 50.000 kapanır ✅",
+            $options[AgreementPaymentChoice::ALL]);
     }
 
     public function test_amount_equal_to_other_debt_selects_other(): void

@@ -121,11 +121,11 @@ class PartyStatement
             );
             // Ödeme / tahsilat hangi anlaşma için (cari sayfasında etiket ya da "Bağla").
             $row['ledger_type'] = $entry->type;
-            $row['agreement_title'] = $entry->agreement?->title;
+            $row['agreement_title'] = $entry->agreement ? AgreementBalances::shortLabel($entry->agreement) : null;
             $row['agreement_id'] = $entry->agreement_id;
             if ($entry->spread) {
                 $row['spread_parts'] = $spreadShares[$entry->id] ?? [];
-                $row['agreement_title'] = self::spreadTitle($row['spread_parts']);
+                $row['agreement_title'] = self::spreadTitle($row['spread_parts'], $amount, (string) $entry->type);
             }
             $row['document'] = collect(self::DOCUMENT_COLUMNS)->filter(fn ($c) => $entry->{$c})->map(fn ($c) => [$c, (int) $entry->{$c}])->first();
             $rows[] = $row;
@@ -358,15 +358,21 @@ class PartyStatement
         return $out;
     }
 
-    /** "Toplu: Kapı 80.000 · Mermer 120.000" — hiç anlaşmaya düşmediyse "Toplu ödeme". */
-    private static function spreadTitle(array $parts): string
+    /**
+     * "Toplu: Kapı 80.000 · Mermer 120.000"; anlaşmalardan artan "Diğer"e düşen de yazılır (kullanıcı 08.12 Serkan Usulli:
+     * "Toplu: Cam Balkon 35.000 · Diğer alışlar 45.000"). Hiç anlaşmaya düşmediyse "Toplu: Diğer alışlar 80.000".
+     */
+    private static function spreadTitle(array $parts, float $amount, string $type): string
     {
-        if ($parts === []) {
-            return 'Toplu ödeme';
+        $agreements = \App\Models\Agreement::whereIn('id', array_keys($parts))->get()->keyBy('id');
+        $items = collect($parts)->map(fn ($share, $id) => ($agreements[$id] ? AgreementBalances::shortLabel($agreements[$id]) : 'Anlaşma')
+            . ' ' . AgreementBalances::money($share))->values();
+        $rest = round($amount - array_sum($parts), 2);
+        if ($rest > 0.009 && ($direction = AgreementBalances::directionFor($type))) {
+            $items->push(AgreementBalances::otherLabel($direction) . ' ' . AgreementBalances::money($rest));
         }
-        $titles = \App\Models\Agreement::whereIn('id', array_keys($parts))->pluck('title', 'id');
 
-        return 'Toplu: ' . collect($parts)->map(fn ($amount, $id) => ($titles[$id] ?? 'Anlaşma') . ' ' . AgreementBalances::money($amount))->implode(' · ');
+        return 'Toplu: ' . $items->implode(' · ');
     }
 
     protected static function row($date, string $label, ?string $desc, float $borc, float $alacak, ?int $projectId = null, ?string $projectName = null, ?int $entryId = null, bool $editable = false, ?int $saleId = null, bool $saleHasReturns = false, ?int $saleReturnId = null, ?int $purchaseId = null): array
