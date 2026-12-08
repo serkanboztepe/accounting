@@ -161,11 +161,11 @@ class AgreementSpreadPaymentTest extends TestCase
         [$kapi, $mermer] = $this->twoDebts();
         $page = $this->page()->mountAction('newLedgerEntry', ['type' => PartyLedgerEntry::TYPE_PAYMENT])
             ->assertSet('mountedActions.0.data.agreement_choice', AgreementPaymentChoice::ALL);
-        $this->assertSame('Hepsi — en eski borçtan başla: 2 anlaşmada toplam 200.000 borcun var', $this->choiceOptions($page)[AgreementPaymentChoice::ALL]);
+        $this->assertSame('Hepsi — en eski borçtan başla: 2 kalemde toplam 200.000 borcun var', $this->choiceOptions($page)[AgreementPaymentChoice::ALL]);
 
         $page->set('mountedActions.0.data.amount', '250.000,00');
         $this->assertSame('Hepsi — en eski borçtan başla: Kapı (SP Test Şantiye): 80.000 kapanır ✅ · Mermer (SP Test Şantiye): 120.000 kapanır ✅'
-            . ' · 50.000 fazla → Diğer alışlar', $this->choiceOptions($page)[AgreementPaymentChoice::ALL]);
+            . ' · 50.000 fazla — alacaklı olacaksın', $this->choiceOptions($page)[AgreementPaymentChoice::ALL]);
 
         $page->set('mountedActions.0.data.amount', '150.000,00');
         $this->assertSame('Hepsi — en eski borçtan başla: Kapı (SP Test Şantiye): 80.000 kapanır ✅ · Mermer (SP Test Şantiye): 70.000 düşer, 50.000 kalır',
@@ -201,6 +201,41 @@ class AgreementSpreadPaymentTest extends TestCase
             ->assertSet('mountedActions.0.data.agreement_choice', null)
             ->set('mountedActions.0.data.amount', '80.000,00');
         $this->assertArrayNotHasKey(AgreementPaymentChoice::ALL, $this->choiceOptions($page));
+    }
+
+    /** Serkan Usulli (Muhasebe, 08.12): tek anlaşma 35.000 + anlaşma dışı borç 45.000 → "Hepsi" çıkar, artan en son Diğer'i kapatır. */
+    public function test_single_agreement_plus_other_debt_offers_all(): void
+    {
+        $cam = $this->agreement('Cam Balkon', 35000, 20);
+        PartyLedgerEntry::create(['party_id' => $this->party->id, 'entry_date' => now()->subDays(30)->toDateString(),
+            'type' => PartyLedgerEntry::TYPE_PURCHASE, 'amount' => 45000, 'description' => 'Anlaşma dışı alış']);
+
+        $page = $this->page()->mountAction('newLedgerEntry', ['type' => PartyLedgerEntry::TYPE_PAYMENT])
+            ->assertSet('mountedActions.0.data.agreement_choice', AgreementPaymentChoice::ALL);
+        $this->assertSame('Hepsi — en eski borçtan başla: 2 kalemde toplam 80.000 borcun var', $this->choiceOptions($page)[AgreementPaymentChoice::ALL]);
+
+        $page->set('mountedActions.0.data.amount', '90.000,00');
+        $this->assertSame('Hepsi — en eski borçtan başla: Cam Balkon (SP Test Şantiye): 35.000 kapanır ✅ · Diğer alışlar: 45.000 kapanır ✅'
+            . ' · 10.000 fazla — alacaklı olacaksın', $this->choiceOptions($page)[AgreementPaymentChoice::ALL]);
+
+        $page->set('mountedActions.0.data.amount', '50.000,00');
+        $this->assertSame('Hepsi — en eski borçtan başla: Cam Balkon (SP Test Şantiye): 35.000 kapanır ✅ · Diğer alışlar: 15.000 düşer, 30.000 kalır',
+            $this->choiceOptions($page)[AgreementPaymentChoice::ALL]);
+        $page->callMountedAction()->assertHasNoActionErrors();
+
+        $this->assertEqualsWithDelta(0, $this->balanceOf($cam), 0.01);
+        $this->assertEqualsWithDelta(30000, AgreementBalances::forParty($this->party)['other'][Agreement::DIRECTION_PURCHASE], 0.01);
+        $this->assertEqualsWithDelta(-30000, PartyStatement::build($this->party)['balance'], 0.01, 'cari toplamı');
+    }
+
+    public function test_amount_equal_to_other_debt_selects_other(): void
+    {
+        $this->agreement('Cam Balkon', 35000, 20);
+        PartyLedgerEntry::create(['party_id' => $this->party->id, 'entry_date' => now()->subDays(30)->toDateString(),
+            'type' => PartyLedgerEntry::TYPE_PURCHASE, 'amount' => 45000]);
+        $this->page()->mountAction('newLedgerEntry', ['type' => PartyLedgerEntry::TYPE_PAYMENT])
+            ->set('mountedActions.0.data.amount', '45.000,00')
+            ->assertSet('mountedActions.0.data.agreement_choice', AgreementPaymentChoice::OTHER);
     }
 
     public function test_collection_window_spreads_sale_agreements(): void

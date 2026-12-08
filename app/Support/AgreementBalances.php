@@ -242,20 +242,23 @@ final class AgreementBalances
     }
 
     /**
-     * "Hepsi — en eski borçtan" seçeneği: o yönde borcu olan en az 2 anlaşma varsa toplam borç; yoksa null (seçenek çıkmaz).
+     * "Hepsi — en eski borçtan" seçeneği: borçlu en az 2 kalem (anlaşmalar + "Diğer", en az biri anlaşma) varsa toplam borç;
+     * yoksa null (seçenek çıkmaz). Kullanıcı 08.12 Serkan Usulli: tek anlaşma 35.000 + Diğer alışlar 45.000 de toplu ödenebilmeli.
      *
      * @return array{balance: float, count: int}|null
      */
     public static function spreadChoice(Party $party, string $ledgerType, ?PartyLedgerEntry $editing = null): ?array
     {
-        $owing = array_filter(self::choices($party, $ledgerType, null, $editing), fn (array $c) => $c['id'] !== null && $c['balance'] > 0.009);
+        $owing = array_filter(self::choices($party, $ledgerType, null, $editing), fn (array $c) => $c['balance'] > 0.009);
+        $agreements = array_filter($owing, fn (array $c) => $c['id'] !== null);
 
-        return count($owing) >= 2 ? ['balance' => round(array_sum(array_column($owing, 'balance')), 2), 'count' => count($owing)] : null;
+        return count($owing) >= 2 && $agreements !== []
+            ? ['balance' => round(array_sum(array_column($owing, 'balance')), 2), 'count' => count($owing)] : null;
     }
 
     /**
-     * Penceredeki önizleme: bu tutar "Hepsi" ile yazılırsa hangi anlaşmaya ne düşer.
-     *   "Kapı: 80.000 kapanır ✅ · Mermer: 70.000 düşer, 50.000 kalır · 50.000 fazla → Diğer alışlar"
+     * Penceredeki önizleme: bu tutar "Hepsi" ile yazılırsa hangi anlaşmaya ne düşer; anlaşmalardan artan en son "Diğer"in borcuna.
+     *   "Kapı: 80.000 kapanır ✅ · Diğer alışlar: 20.000 düşer, 25.000 kalır" · "… · 10.000 fazla — alacaklı olacaksın"
      */
     public static function spreadPreview(Party $party, string $ledgerType, float $amount, ?PartyLedgerEntry $editing = null): string
     {
@@ -284,7 +287,17 @@ final class AgreementBalances
         }
         $excess = round($after['excess'] - $base['excess'], 2);
         if ($excess > 0.009) {
-            $parts[] = self::money($excess) . ' fazla → ' . self::otherLabel($direction);
+            // "Diğer"in bugünkü borcu (düzenlenen satır geri eklenmiş hâliyle) — choices() son satırı.
+            $other = (float) (collect(self::choices($party, $ledgerType, null, $editing))->firstWhere('id', null)['balance'] ?? 0.0);
+            if ($other > 0.009) {
+                $covered = round(min($other, $excess), 2);
+                $rest = round($other - $covered, 2);
+                $parts[] = self::otherLabel($direction) . ': ' . self::money($covered) . ($rest > 0.009 ? ' düşer, ' . self::money($rest) . ' kalır' : ' kapanır ✅');
+                $excess = round($excess - $covered, 2);
+            }
+            if ($excess > 0.009) {
+                $parts[] = self::money($excess) . ' fazla — ' . ($direction === Agreement::DIRECTION_SALE ? 'borçlu' : 'alacaklı') . ' olacaksın';
+            }
         }
 
         return implode(' · ', $parts);

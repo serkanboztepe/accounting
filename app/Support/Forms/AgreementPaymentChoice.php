@@ -92,7 +92,7 @@ final class AgreementPaymentChoice
         $sale = AgreementBalances::directionFor($ledgerType) === \App\Models\Agreement::DIRECTION_SALE;
         $detail = match (true) {
             $amount > 0.009 => AgreementBalances::spreadPreview($party, $ledgerType, $amount, $editing),
-            $all !== null => $all['count'] . ' anlaşmada toplam ' . AgreementBalances::money($all['balance']) . ($sale ? ' alacağın var' : ' borcun var'),
+            $all !== null => $all['count'] . ' kalemde toplam ' . AgreementBalances::money($all['balance']) . ($sale ? ' alacağın var' : ' borcun var'),
             default => '',
         };
 
@@ -109,9 +109,10 @@ final class AgreementPaymentChoice
             return;
         }
         $amount = Money::parse($get($amountField));
+        // Anlaşmalar önce, sonra "Diğer" (choices sırası); tam eşleşen kalem seçilir.
         $exact = collect(AgreementBalances::choices($party, $ledgerType))
-            ->first(fn (array $c) => $c['id'] !== null && $amount > 0.009 && abs($c['balance'] - $amount) < 0.01);
-        $set('agreement_choice', $exact ? (string) $exact['id'] : self::ALL);
+            ->first(fn (array $c) => $amount > 0.009 && abs($c['balance'] - $amount) < 0.01);
+        $set('agreement_choice', $exact ? (string) ($exact['id'] ?? self::OTHER) : self::ALL);
     }
 
     /** Pencere açılırken: "Hepsi" seçeneği varsa o seçili gelir (yoksa boş — bugünkü gibi seçilmesi istenir). */
