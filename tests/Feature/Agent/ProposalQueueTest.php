@@ -248,6 +248,98 @@ class ProposalQueueTest extends TestCase
         $this->assertStringNotContainsString('cevap bekleyen sorum', $confirm(), 'ikinci kez sorulmaz');
     }
 
+    /** 12.12 Çiftlik: fiş fotoğrafından doğan soruda müşteri mesajında tutar yoktu; tutar sorunun içinden alınır, gider yazılınca kapanır. */
+    public function test_question_from_photo_closes_by_amount_in_the_question(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $riza = Party::create(['name' => 'Soru Testi Foto Rıza']);
+        $this->tool('📎 ', 'ask', ['question' => 'TK Koop market fişi 1.190,18 ₺ (kredi kartıyla ödenmiş) — hangi yere yazayım?', 'options' => ['Çiftlik', 'Genel']]);
+
+        [, $out] = $this->tool('Cobanlar market', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'expense', 'amount' => 1190.18, 'description' => 'Çobanlar market', 'no_project' => true]]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('Ok', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringNotContainsString('cevap bekleyen sorum', $out['confirmed'], 'gider yazıldı, soru kapandı');
+
+        [, $out] = $this->tool('x', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $riza->id, 'amount' => 570, 'paid' => false, 'description' => 'Süt']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('Ok', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringNotContainsString('cevap bekleyen sorum', $out['confirmed'], 'sonraki kayıtta da sorulmaz');
+    }
+
+    /** 12.12 Ferhat: "hangisi bitti? *1* … *2* …" → "2": kayıt onayı olmasa da soru cevaplandı. */
+    public function test_option_number_reply_answers_the_last_question(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $riza = Party::create(['name' => 'Soru Testi Numara Rıza']);
+        $this->tool('bitti', 'ask', ['question' => 'Hangisi bitti?', 'options' => ['Taslak bitti', 'Muayene bitti']]);
+        new AgentToolbox(self::PHONE, '2');
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE), '"2" cevaptır');
+        $this->assertStringNotContainsString('CEVAP BEKLEYEN SORULARIN', \App\Services\Agent\AgentContext::state(self::PHONE));
+
+        [, $out] = $this->tool('muayene cumartesiye', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $riza->id, 'amount' => 6000, 'paid' => false, 'description' => 'Harç']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringNotContainsString('cevap bekleyen sorum', $out['confirmed']);
+    }
+
+    /** Seçeneklerde olmayan numara ya da numarasız soru: cevap sayılmaz. */
+    public function test_number_outside_options_is_not_an_answer(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $this->tool('bitti', 'ask', ['question' => 'Hangisi bitti?', 'options' => ['Taslak', 'Muayene']]);
+        new AgentToolbox(self::PHONE, '5');
+        $this->assertCount(1, \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE));
+
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $this->tool('belge', 'ask', ['question' => 'Bu belgedeki işi kime yazayım?']);
+        new AgentToolbox(self::PHONE, '2');
+        $this->assertCount(1, \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE));
+    }
+
+    /** "2" ile cevaplanan sorunun devam sorusu ("kaç ton?") işin tutarını korur; o tutar yazılınca kapanır. */
+    public function test_follow_up_after_number_reply_keeps_amount(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $kemal = Party::create(['name' => 'Soru Testi Devam Kemal']);
+        $riza = Party::create(['name' => 'Soru Testi Devam Rıza']);
+        $this->tool("10.000 TL demir aldım", 'ask', ['question' => 'Kimden?', 'options' => ['Kemal', 'Ali']]);
+        $this->tool('1', 'ask', ['question' => 'Kaç ton?']);
+        $open = \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE);
+        $this->assertCount(1, $open, 'devam sorusu bekliyor');
+        $this->assertSame([10000.0], $open[0]['numbers']);
+
+        [, $out] = $this->tool('x', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $riza->id, 'amount' => 3000, 'paid' => false, 'description' => 'Nakliye']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringContainsString('Kaç ton?', $out['confirmed'], 'başka kayıttan sonra devam sorusu yeniden sorulur');
+
+        [, $out] = $this->tool('2 ton', 'propose', ['ops' => $this->purchase($kemal, 10000, 'Demir')]);
+        AgentProposal::markSent($out['proposal_id']);
+        $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE));
+    }
+
+    /** Yapısal: ajan "bu mesaj şu sorunun cevabı" der (answered_questions) — propose ve reminder_done ile soru kapanır. */
+    public function test_agent_marks_a_question_answered(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $riza = Party::create(['name' => 'Soru Testi İşaret Rıza']);
+        $this->tool('belge', 'ask', ['question' => 'Bu belgedeki işi kime yazayım?']);
+        $id = \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE)[0]['id'];
+        $this->assertStringContainsString('[soru ' . $id . ']', \App\Services\Agent\AgentContext::state(self::PHONE), 'ajan id\'yi görür');
+
+        $this->tool('makbuz', 'propose', ['answered_questions' => [$id], 'ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $riza->id, 'amount' => 4321, 'paid' => false, 'description' => 'İş']]]]);
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE));
+
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $reminder = Reminder::create(['phone' => Phone::normalize(self::PHONE), 'text' => 'Soru testi muayene', 'event_date' => '2026-11-30']);
+        $this->tool('muayene', 'ask', ['question' => 'Hangisi?']);
+        $id = \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE)[0]['id'];
+        [$res] = $this->tool('muayene bitti', 'reminder_done', ['reminder_ids' => [$reminder->id], 'action' => 'done', 'answered_questions' => [$id]]);
+        $this->assertTrue($res['yapıldı'] ?? false, json_encode($res, JSON_UNESCAPED_UNICODE));
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE));
+    }
+
     public function test_customer_drops_a_pending_question(): void
     {
         \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);

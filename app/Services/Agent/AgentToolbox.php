@@ -27,6 +27,17 @@ final class AgentToolbox
     public function __construct(private string $phone, private string $rawMessage, private bool $shadow = false)
     {
         $this->seenNumbers = array_map('abs', Ops\Numbers::in($rawMessage));
+        if (! $shadow) {
+            Ops\PendingQuestions::noteReply($phone, $rawMessage); // yalnız seçenek numarası = son sorunun cevabı (12.12)
+        }
+    }
+
+    /** Ajanın "bu mesaj şu bekleyen sorunun cevabı" işareti (ŞU ANKİ DURUM → [soru id]); kod bir daha sormaz. */
+    private function markAnswered(array $in): void
+    {
+        if (! $this->shadow) {
+            Ops\PendingQuestions::markAnswered($this->phone, (array) ($in['answered_questions'] ?? []));
+        }
     }
 
     /**
@@ -200,6 +211,8 @@ final class AgentToolbox
                             'description' => 'Yalnız müşteriye GÖSTERİLMİŞ, cevap bekleyen kart varken (ŞU ANKİ DURUM): replace = bu öneri o kartın düzeltmesi/eki '
                                 . '("tutar 22 değil 25", "imar durumu 8000 de ekle"), kartın yerine geçer · separate = ilgisiz YENİ bir kayıt (başka kişi/iş), '
                                 . 'sıraya girer; açık kart çözülünce sistem kendisi gösterir. Açık kart yoksa boş bırak.'],
+                        'answered_questions' => ['type' => 'array', 'items' => ['type' => 'string'],
+                            'description' => 'Müşterinin bu mesajı CEVAP BEKLEYEN SORULARIN\'dan birinin cevabıysa o sorunun id\'si ([soru …]); değilse boş bırak.'],
                     ],
                     'required' => ['ops'],
                 ],
@@ -271,6 +284,8 @@ final class AgentToolbox
                     'properties' => [
                         'reminder_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'ŞU ANKİ DURUM → HATIRLATMALAR listesindeki id\'ler'],
                         'action' => ['type' => 'string', 'enum' => ['done', 'delete']],
+                        'answered_questions' => ['type' => 'array', 'items' => ['type' => 'string'],
+                            'description' => 'Müşterinin bu mesajı CEVAP BEKLEYEN SORULARIN\'dan birinin cevabıysa o sorunun id\'si ([soru …]); değilse boş bırak.'],
                     ],
                     'required' => ['reminder_ids', 'action'],
                 ],
@@ -323,6 +338,7 @@ final class AgentToolbox
 
             return isset($r['noop']) ? ['yazılacak_bir_şey_yok' => $r['noop']] : ['bulgular' => $r['issues'], 'not' => 'Öneri kabul edilmedi, kart yok. Bulguyu çöz: kayıtta/konuşmada cevabı varsa düzeltip yeniden öner, yoksa ask ile sor.'];
         }
+        $this->markAnswered($in); // soru cevabından doğan öneri: soru kapandı (kart iptal edilse de o soru cevaplanmıştır)
         if (! empty($r['already_shown'])) {
             // Aynı kart müşteriye zaten gösterilmişti (süresi dolmuştu); yeniden gönderilmez, onay bu turda alınabilir.
             $this->outcome['card'] = null;
@@ -350,7 +366,8 @@ final class AgentToolbox
                 $this->resolveQuestions((int) $r['proposal_id']); // numaralı seçim sorunun cevabıdır
                 $this->outcome['card'] = null;
                 $this->outcome['proposal_id'] = null;
-                $this->outcome['confirmed'] = $c['text'];
+                // Atlanan eski soru burada da yeniden sorulur (12.12 deneme: "bitti → hangisi?" atlanıp numaralı seçimle kayıt yazıldı, soru unutuldu).
+                $this->outcome['confirmed'] = $c['text'] . $this->pendingQuestionLine();
 
                 return ['kaydedildi' => true, 'müşteriye_giden' => $c['text'],
                     'not' => 'Müşteri numaralı seçenekle onay verdi; sistem kaydetti ve bu metni gönderdi. Ekleyecek önemli bir şey yoksa bir şey yazma.'];
@@ -438,7 +455,7 @@ final class AgentToolbox
         }
         if (! $r['ok']) {
             // Açık kart yok ama bekleyen soruya "boşver / iptal" dendi: soru kapanır (bir daha sorulmaz).
-            if (Ops\PendingQuestions::all($this->phone) !== [] && \App\Services\Whatsapp\ChatAssistant::hasCancel($this->rawMessage)) {
+            if (Ops\PendingQuestions::open($this->phone) !== [] && \App\Services\Whatsapp\ChatAssistant::hasCancel($this->rawMessage)) {
                 Ops\PendingQuestions::clear($this->phone);
                 $this->outcome['cancelled'] = true;
 
@@ -575,6 +592,7 @@ final class AgentToolbox
         foreach ($rows as $r) {
             $action === 'done' ? $r->markDone() : $r->cancelByUser();
         }
+        $this->markAnswered($in);
         $names = $rows->pluck('text')->implode(', ');
         $this->outcome['confirmed'] = $action === 'done' ? '👍 Bitti olarak işaretledim: ' . $names : '🗑️ Sildim: ' . $names;
 

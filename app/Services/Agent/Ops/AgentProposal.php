@@ -143,8 +143,8 @@ final class AgentProposal
     /** Ajan bağlamı: cevap bekleyen sorular (soru + doğduğu müşteri mesajı). @return list<string> */
     public static function pendingQuestionLines(string $phone): array
     {
-        return array_map(fn ($q) => '  ' . \Illuminate\Support\Carbon::createFromTimestamp($q['at'], 'Europe/Istanbul')->format('d.m H:i') . ' — sorun: «' . mb_strimwidth(preg_replace('/\s+/u', ' ', $q['question']), 0, 200, '…')
-            . '» · müşterinin mesajı: «' . mb_strimwidth($q['source'], 0, 120, '…') . '»', PendingQuestions::all($phone));
+        return array_map(fn ($q) => '  [soru ' . $q['id'] . '] ' . \Illuminate\Support\Carbon::createFromTimestamp($q['at'], 'Europe/Istanbul')->format('d.m H:i') . ' — sorun: «' . mb_strimwidth(preg_replace('/\s+/u', ' ', $q['question']), 0, 200, '…')
+            . '» · müşterinin mesajı: «' . mb_strimwidth($q['source'], 0, 120, '…') . '»', PendingQuestions::open($phone));
     }
 
     /** Müşteriye gösterilmiş, çözülmemiş açık kart (sıranın başı; 7 günden eskisi sayılmaz). */

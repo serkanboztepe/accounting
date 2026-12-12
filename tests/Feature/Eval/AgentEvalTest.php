@@ -220,6 +220,11 @@ class AgentEvalTest extends TestCase
                 }
             }
         }
+        foreach ($state['reminders'] ?? [] as $r) {
+            // Takipli yapılacak iş (12.12 bekleyen soru vakaları): sabah listesinde "bekliyor" görünen iş.
+            \App\Models\Reminder::create(['phone' => Phone::normalize(self::PHONE), 'text' => $r['text'], 'event_date' => $r['date'], 'tracked' => true,
+                'pending_on' => $r['date'], 'status' => 'done']);
+        }
         foreach ($state['checks'] ?? [] as $c) {
             \App\Models\Check::create(['party_id' => Party::where('name', $c['party'])->value('id'), 'amount' => $c['amount'], 'due_date' => $c['due'],
                 'issue_date' => $c['issued'] ?? $c['due'], 'status' => $c['status'] ?? 'issued', 'notes' => 'eval']);
@@ -296,7 +301,7 @@ class AgentEvalTest extends TestCase
      *   expenses: [tutar, …]                        (WhatsApp'tan yazılan giderler, sırasız)
      *   sales_total: n (yeni satış belgeleri toplamı) · reminder_at: 'Y-m-d H:i' · employees: [ad parçası => [maaş, gün]]
      *   checks: [[durum, tutar, vade]…] (bugün değişen çekler) · agreement_total: n · pdf: true (ekstre PDF'i gitti)
-     *   forbid_in_tools: [metin…] (ajanın araç girdilerinde geçmemeli)
+     *   forbid_in_tools: [metin…] (ajanın araç girdilerinde geçmemeli) · reminders_done: [metin parçası => true/false] (takipli iş bitti mi)
      *   handover: true                              (ajan bu işi eski asistana devretmeli; yoksa devretmemeli)
      *   max_turns: n · reply_must_contain: [metin…] (herhangi bir asistan cevabında) · reply_must_not_contain: […]
      *
@@ -338,6 +343,10 @@ class AgentEvalTest extends TestCase
         }
         if (isset($expect['reminder_at'])) {
             $checks['hatırlatma'] = in_array($expect['reminder_at'], array_column($state['reminders'], 1), true) ? true : 'olan ' . json_encode($state['reminders'], JSON_UNESCAPED_UNICODE);
+        }
+        foreach ($expect['reminders_done'] ?? [] as $like => $done) {
+            $r = \App\Models\Reminder::where('text', 'like', '%' . $like . '%')->latest('id')->first();
+            $checks["iş_bitti:$like"] = $r !== null && ($r->pending_on === null) === $done ? true : 'olan ' . json_encode($r?->only(['status', 'pending_on', 'done_at']));
         }
         foreach ($expect['employees'] ?? [] as $like => $want) {
             $hit = collect($state['employees'])->first(fn ($v, $name) => str_contains(ReplayScore::fold($name), ReplayScore::fold($like)));

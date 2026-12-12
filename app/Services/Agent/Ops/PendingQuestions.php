@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Cache;
  * ajan her turda görür, araya giren kayıt onaylanınca kod soruyu cevabın altına yeniden ekler (ajanın hafızasına kalmaz).
  *
  * Kapanış: sorunun mesajındaki tutar kaydedilir/iptal edilirse (o iş çözüldü), müşteri vazgeçerse ya da 24 saat dolarsa.
+ * 12.12 (Çiftlik fiş fotoğrafı, Ferhat "hangisi bitti? → 2"): cevaplanan soru yine soruldu — müşteri mesajında tutar yoksa sorunun
+ * kendi tutarı alınır; yalnız seçenek numarasıyla verilen cevap ve ajanın "bu mesaj şu sorunun cevabı" işareti soruyu cevaplanmış
+ * sayar (kayıt silinmez, "answered" olur: aynı işin devam sorusu tutarı korusun diye).
  * Kayıt değil — önbellek (müşteri verisi değil, konuşma durumu).
  */
 final class PendingQuestions
@@ -25,28 +28,41 @@ final class PendingQuestions
         return Tenancy::key('agent-pending-q:' . Phone::normalize($phone));
     }
 
-    /** @return list<array{id:string, question:string, source:string, numbers:list<float>, at:int}> eskiden yeniye */
+    /** @return list<array{id:string, question:string, source:string, numbers:list<float>, at:int, answered?:bool, reasked?:bool}> eskiden yeniye (cevaplanmışlar dahil) */
     public static function all(string $phone): array
     {
         return array_values(array_filter((array) Cache::get(self::key($phone), []),
             fn ($q) => is_array($q) && ($q['at'] ?? 0) >= now()->subHours(self::HOURS)->getTimestamp()));
     }
 
+    /** Hâlâ cevap bekleyenler (ajan bağlamı + yeniden sorma). @return list<array> */
+    public static function open(string $phone): array
+    {
+        return array_values(array_filter(self::all($phone), fn ($q) => empty($q['answered'])));
+    }
+
+    /** Sorudaki para tutarları (100 ve üstü) — müşteri mesajında tutar yoksa (fotoğraf, belge) işin tutarı sorunun içindedir. @return list<float> */
+    private static function amounts(string $text): array
+    {
+        return array_values(array_filter(Numbers::in($text), fn ($n) => $n >= 100));
+    }
+
     /** Sorulan soru + sorunun doğduğu müşteri mesajı (içindeki tutarlar kapanış için). Aynı mesajın ikinci sorusu öncekinin yerine geçer. */
     public static function add(string $phone, string $question, string $source): void
     {
-        $numbers = array_values(array_filter(Numbers::in($source), fn ($n) => $n >= 100));
+        $numbers = self::amounts($source);
         $list = array_values(array_filter(self::all($phone), fn ($q) => $q['source'] !== $source));
         if ($numbers === [] && $list !== []) {
             // Tutarsız cevaba gelen ikinci soru ("2" → "kaç çuval?") aynı işin devamıdır: son sorunun yerine geçer, işin tutarı korunur.
             $last = array_pop($list);
-            $list[] = ['question' => $question, 'at' => now()->getTimestamp()] + $last;
+            $list[] = ['question' => $question, 'at' => now()->getTimestamp(), 'answered' => false,
+                'numbers' => $last['numbers'] !== [] ? $last['numbers'] : self::amounts($question)] + $last;
             Cache::put(self::key($phone), $list, now()->addHours(self::HOURS));
 
             return;
         }
         $list[] = ['id' => substr(sha1($question . microtime()), 0, 8), 'question' => $question, 'source' => mb_substr($source, 0, 300),
-            'numbers' => $numbers, 'at' => now()->getTimestamp()];
+            'numbers' => $numbers !== [] ? $numbers : self::amounts($question), 'at' => now()->getTimestamp()];
         Cache::put(self::key($phone), array_slice($list, -self::MAX), now()->addHours(self::HOURS));
     }
 
@@ -81,6 +97,32 @@ final class PendingQuestions
         Cache::put(self::key($phone), $keep, now()->addHours(self::HOURS));
     }
 
+    /**
+     * Müşteri yalnız seçenek numarası yazdı ("2", "*2*", "2."): en son sorulan, o numarada seçeneği olan soru cevaplandı (12.12 Ferhat
+     * "hangisi bitti? → 2": iş kapandı ama kayıt onayı olmadığı için soru açık kaldı, sonraki kaydın altında yeniden soruldu).
+     */
+    public static function noteReply(string $phone, string $reply): void
+    {
+        if (! preg_match('/^\s*\*?\s*(\d{1,2})\s*[.)]?\s*\*?\s*$/u', $reply, $m) || ($open = self::open($phone)) === []) {
+            return;
+        }
+        $last = end($open);
+        if ((int) $m[1] >= 1 && preg_match_all('/^\*\d+\*/mu', $last['question']) >= (int) $m[1]) {
+            self::markAnswered($phone, [$last['id']]);
+        }
+    }
+
+    /** Ajan işaretledi ya da numaralı cevap geldi: soru cevaplandı, yeniden sorulmaz ve ajana bekleyen diye gösterilmez. @param list<string> $ids */
+    public static function markAnswered(string $phone, array $ids): void
+    {
+        $ids = array_values(array_filter(array_map('strval', $ids)));
+        if ($ids === []) {
+            return;
+        }
+        $list = array_map(fn ($q) => in_array($q['id'], $ids, true) ? ['answered' => true] + $q : $q, self::all($phone));
+        Cache::put(self::key($phone), $list, now()->addHours(self::HOURS));
+    }
+
     /** Kod soruyu bir kez yeniden sordu: bir daha sorulmaz (ajan görmeye devam eder, 24 saatte düşer). */
     public static function markReasked(string $phone, string $id): void
     {
@@ -96,7 +138,7 @@ final class PendingQuestions
     /** Yeniden sorulacak en eski soru — daha önce yeniden sorulmuş olan bir daha sorulmaz (en çok bir tekrar). */
     public static function oldest(string $phone): ?array
     {
-        foreach (self::all($phone) as $q) {
+        foreach (self::open($phone) as $q) {
             if (empty($q['reasked'])) {
                 return $q;
             }

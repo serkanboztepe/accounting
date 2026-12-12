@@ -148,7 +148,8 @@ final class AgentContext
         }
         if (($questions = AgentProposal::pendingQuestionLines($phone)) !== []) {
             $lines[] = '';
-            $lines[] = 'CEVAP BEKLEYEN SORULARIN (müşteri cevap vermeden başka işe geçtiyse o iş bitince sistem yeniden sorar; müşterinin mesajı bunlardan birinin cevabı olabilir):';
+            $lines[] = 'CEVAP BEKLEYEN SORULARIN (müşteri cevap vermeden başka işe geçtiyse o iş bitince sistem yeniden sorar; müşterinin mesajı bunlardan birinin cevabı olabilir; '
+                . 'cevabıysa propose / reminder_done çağrısında answered_questions ile id\'sini ver, sistem bir daha sormaz):';
             array_push($lines, ...$questions);
         }
         if (($reminders = \App\Support\DailyAgenda::contextLines($phone)) !== []) {

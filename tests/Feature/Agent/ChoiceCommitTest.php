@@ -77,6 +77,25 @@ class ChoiceCommitTest extends TestCase
         $this->assertTrue($box->finished(), 'tur biter');
     }
 
+    /** 12.12 deneme: "bitti → hangisi?" atlandı, başka iş numaralı seçimle yazıldı → atlanan soru bu kaydın altında yeniden sorulur. */
+    public function test_skipped_question_is_asked_again_after_numbered_choice_save(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        (new AgentToolbox(self::PHONE, 'bitti'))->run('ask', ['question' => 'Hangisi bitti?', 'options' => ['Taslak', 'Muayene']]);
+        $this->in('Kepçe ödemesi 9000');
+        $q = "❓ 9.000 ₺ kepçe ödemesi hangi projeye yazılsın?\n*1* Yeşilyurt Test\n*2* Genel";
+        $this->out($q);
+        (new AgentToolbox(self::PHONE, 'Kepçe ödemesi 9000'))->run('ask', ['question' => '9.000 ₺ kepçe ödemesi hangi projeye yazılsın?', 'options' => ['Yeşilyurt Test', 'Genel']]);
+        $this->in('1');
+
+        $box = new AgentToolbox(self::PHONE, '1');
+        $r = $box->run('propose', ['ops' => [$this->expense(9000)]]);
+
+        $this->assertTrue($r['kaydedildi'] ?? false, json_encode($r, JSON_UNESCAPED_UNICODE));
+        $this->assertStringContainsString("⏳ Bir de cevap bekleyen sorum var:\n❓ Hangisi bitti?", $box->outcome['confirmed']);
+        $this->assertStringNotContainsString('hangi projeye', $box->outcome['confirmed'], 'cevaplanan proje sorusu yeniden sorulmaz');
+    }
+
     /** Tok 19.11: "Engin'in ekskavatörü … 7.500 mi yazayım? 1" → kişili kayıt da doğrudan yazılır. */
     public function test_choice_with_an_existing_person_named_in_the_question(): void
     {
