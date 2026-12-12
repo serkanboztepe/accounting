@@ -33,7 +33,7 @@
             </p>
             <div class="flex flex-wrap gap-2">
                 @if ($isOpen)
-                    <x-filament::button size="sm" wire:click="mountAction('newLedgerEntry', { type: '{{ $isSale ? \App\Models\PartyLedgerEntry::TYPE_SALE : \App\Models\PartyLedgerEntry::TYPE_PURCHASE }}' })">{{ $isSale ? '+ Teslim ettim' : '+ Teslim aldım' }}</x-filament::button>
+                    <x-filament::button size="sm" wire:click="mountAction('newLedgerEntry', { type: '{{ $isSale ? \App\Models\PartyLedgerEntry::TYPE_SALE : \App\Models\PartyLedgerEntry::TYPE_PURCHASE }}', agreement: {{ $id }} })">{{ $isSale ? '+ Teslim ettim' : '+ Teslim aldım' }}</x-filament::button>
                 @endif
                 <x-filament::button size="sm" wire:click="{{ $payAction }}">{{ $isSale ? '+ Ödeme aldım' : '+ Ödeme yaptım' }}</x-filament::button>
                 @if ($isOpen)

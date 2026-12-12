@@ -483,6 +483,25 @@ class AgreementsTest extends TestCase
         $this->assertEqualsWithDelta(0, $banyo->fresh()->loadForCard()->items[0]->deliveredQuantity(), 0.001);
         $this->assertEqualsWithDelta(40, $granit->fresh()->loadForCard()->items[0]->deliveredQuantity(), 0.001);
         $this->assertEqualsWithDelta(-20000, $this->balance(), 0.01);
+
+        // Anlaşmanın kendi sayfasındaki "Teslim aldım" (kullanıcı 12.12): yalnız o anlaşmanın kalemleri gelir.
+        $page->mountAction('newLedgerEntry', ['type' => 'alis', 'agreement' => $banyo->id])
+            ->assertMountedActionModalSee('📥 Banyo Grubu')->assertMountedActionModalDontSee('📥 Granit Grubu');
+        $this->assertSame(['a' . $banyo->id], array_keys($page->instance()->mountedActions[0]['data']['agreement_lines']));
+        $this->assertArrayNotHasKey('agreement_choice', $page->instance()->mountedActions[0]['data']);
+        $page->unmountAction();
+        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\AgreementPage::class, ['record' => $this->party->getRouteKey(), 'agreement' => $banyo->id])
+            ->assertSeeHtml("mountAction('newLedgerEntry', { type: 'alis', agreement: {$banyo->id} })");
+
+        // "+ Ödeme yaptım" anlaşma sayfasından: "Hangisi için?" yok, ödeme o anlaşmaya — tutar Granit'in kalanına tam eşit olsa da.
+        $granitDebt = 40 * 500;
+        $page->mountAction('newLedgerEntry', ['type' => 'odeme', 'agreement' => $banyo->id])
+            ->assertMountedActionModalSee('anlaşmasına yazılır')->assertMountedActionModalDontSee('Hangisi için')
+            ->set('mountedActions.0.data.amount', \App\Support\Money::format($granitDebt))
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame($banyo->id, (int) PartyLedgerEntry::where('party_id', $this->party->id)->where('type', 'odeme')->sole()->agreement_id);
+        // Cari sayfasındaki Ödeme Yaptım listeyi göstermeye devam eder.
+        $page->mountAction('newLedgerEntry', ['type' => 'odeme'])->assertMountedActionModalDontSee('anlaşmasına yazılır')->unmountAction();
     }
 
     public function test_extract_reads_grouped_lines(): void

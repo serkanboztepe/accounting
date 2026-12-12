@@ -237,8 +237,9 @@ class EditParty extends EditRecord
             ->schema(fn (array $arguments): array => $this->withAgreementTabs(self::AGREEMENT_TYPES[$arguments['type'] ?? ''] ?? null, [
                 ...$this->ledgerFormSchema($arguments['type'] ?? null),
                 ...(($arguments['type'] ?? null) === PartyLedgerEntry::TYPE_PAYMENT
-                    ? [...$this->paymentMethodSchema(), $this->agreementChoiceField(PartyLedgerEntry::TYPE_PAYMENT, spread: true)] : []),
-            ], keep: ['entry_date']))
+                    ? [...$this->paymentMethodSchema(), $this->agreementChoiceField(PartyLedgerEntry::TYPE_PAYMENT, spread: true,
+                        fixed: isset($arguments['agreement']) ? (int) $arguments['agreement'] : null)] : []),
+            ], keep: ['entry_date'], agreementId: isset($arguments['agreement']) ? (int) $arguments['agreement'] : null))
             ->mountUsing(fn (?Schema $schema, array $arguments) => $this->fillWithAgreement($schema, $arguments, $arguments['type'] ?? null))
             ->action(function (array $data, array $arguments, Action $action): void {
                 // "Anlaşmadan" sekmesinde işaretlenenler (Alım/Satış Yaptım) önce; anlaşma dışı tutar boşsa başka kayıt yok.
@@ -702,10 +703,16 @@ class EditParty extends EditRecord
     /** Basit cari hareketi tipi → anlaşma yönü (yalnız Alım Yaptım / Satış Yaptım pencerelerinde bölüm var). */
     private const AGREEMENT_TYPES = [PartyLedgerEntry::TYPE_PURCHASE => Agreement::DIRECTION_PURCHASE, PartyLedgerEntry::TYPE_SALE => Agreement::DIRECTION_SALE];
 
-    /** Alım/Satış Yaptım: açık anlaşma kalemi varsa "Anlaşmadan | Anlaşma dışı" sekmeleri; yoksa pencere aynen. */
-    private function withAgreementTabs(?string $direction, array $components, array $keep = []): array
+    /**
+     * Alım/Satış Yaptım: açık anlaşma kalemi varsa "Anlaşmadan | Anlaşma dışı" sekmeleri; yoksa pencere aynen.
+     * $agreementId: anlaşmanın kendi sayfasındaki "Teslim aldım / ettim" — yalnız o anlaşmanın kalemleri (kullanıcı 12.12: öbür anlaşmanınkiler de geliyordu).
+     */
+    private function withAgreementTabs(?string $direction, array $components, array $keep = [], ?int $agreementId = null): array
     {
-        return $direction ? AgreementForm::withAgreementTabs($components, $direction, $this->record, $keep) : $components;
+        return $direction
+            ? AgreementForm::withAgreementTabs($components, $direction, $this->record, $keep,
+                $agreementId && \App\Support\Features::agreements() ? \App\Support\AgreementDesk::openItems($this->record, $direction, $agreementId) : null)
+            : $components;
     }
 
     /**
@@ -765,8 +772,20 @@ class EditParty extends EditRecord
     }
 
     /** "Hangisi için?" — bu carinin anlaşmaları (Ödeme Yaptım / Ödeme Aldım / hareketi düzenle / Bağla); $spread: "Hepsi" seçeneği de. */
-    private function agreementChoiceField(\Closure|string $ledgerType, ?\Closure $editing = null, bool $spread = false): \Filament\Schemas\Components\Component
+    private function agreementChoiceField(\Closure|string $ledgerType, ?\Closure $editing = null, bool $spread = false, ?int $fixed = null): \Filament\Schemas\Components\Component
     {
+        // Anlaşmanın kendi sayfasından "+ Ödeme yaptım / aldım" (kullanıcı 12.12): "Hangisi için?" listesi yok, ödeme o anlaşmaya.
+        // Toplu ödeme / başka anlaşma cari sayfasındaki pencereden.
+        if ($fixed && ($agreement = Agreement::where('party_id', $this->record->id)->find($fixed))) {
+            return \Filament\Schemas\Components\Group::make([
+                \Filament\Forms\Components\Hidden::make('agreement_choice')->default((string) $agreement->id),
+                // Tutar yazılınca "tam eşleşen kalemi seç" (autoSelect) bu seçimi değiştirmesin.
+                \Filament\Forms\Components\Hidden::make(AgreementPaymentChoice::MANUAL)->default(true)->dehydrated(false),
+                \Filament\Schemas\Components\Text::make(new \Illuminate\Support\HtmlString('Bu ödeme <strong>'
+                    . e(\App\Support\AgreementBalances::label($agreement)) . '</strong> anlaşmasına yazılır.')),
+            ])->columnSpanFull();
+        }
+
         return $spread
             ? AgreementPaymentChoice::fieldWithSpread(fn () => $this->record, $ledgerType, 'amount', $editing)
             : AgreementPaymentChoice::field(fn () => $this->record, $ledgerType, 'amount', $editing);
@@ -781,6 +800,9 @@ class EditParty extends EditRecord
         $schema?->fill();
         if (! $schema) {
             return;
+        }
+        if (in_array($ledgerType, array_keys(self::AGREEMENT_TYPES), true)) {
+            return; // Alım / Satış Yaptım: "agreement" kalem listesini daraltır (withAgreementTabs); ödeme seçimi yok.
         }
         if (! empty($arguments['agreement'])) {
             $schema->fill([...$schema->getRawState(), 'agreement_choice' => (string) $arguments['agreement'], AgreementPaymentChoice::MANUAL => true]);
@@ -832,7 +854,7 @@ class EditParty extends EditRecord
             ->modalHeading(fn (): string => 'Ödeme Aldım · ' . $this->record->name . ' borcu azalır')
             ->modalSubmitActionLabel('Kaydet')
             ->mountUsing(fn (?Schema $schema, array $arguments) => $this->fillWithAgreement($schema, $arguments, PartyLedgerEntry::TYPE_COLLECTION))
-            ->schema([
+            ->schema(fn (array $arguments): array => [
                 DatePicker::make('entry_date')->label('Tarih')->default(now())->required(),
                 MoneyInput::make('amount', 'Tutar')->live(onBlur: true)
                     ->afterStateUpdated(fn (Get $get, Set $set) => AgreementPaymentChoice::autoSelect($get, $set, $this->record, PartyLedgerEntry::TYPE_COLLECTION)),
@@ -856,7 +878,8 @@ class EditParty extends EditRecord
                     ->searchable()
                     ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
                     ->visible(fn () => \App\Support\Features::places()),
-                $this->agreementChoiceField(PartyLedgerEntry::TYPE_COLLECTION, spread: true),
+                $this->agreementChoiceField(PartyLedgerEntry::TYPE_COLLECTION, spread: true,
+                    fixed: isset($arguments['agreement']) ? (int) $arguments['agreement'] : null),
                 TextInput::make('description')->label('Açıklama')->maxLength(255)->columnSpanFull(),
                 Textarea::make('notes')->label('Not')->rows(2)->columnSpanFull(),
             ])
