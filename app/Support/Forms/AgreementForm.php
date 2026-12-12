@@ -20,6 +20,8 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
@@ -154,7 +156,7 @@ class AgreementForm
                     Tab::make('Anlaşmadan')
                         ->icon('heroicon-o-hand-raised')
                         // İşaretli kalem sayısı: öbür sekmeye geçince de kaydedileceği görünsün.
-                        ->badge(fn (Get $get) => ($n = collect($get('agreement_lines') ?? [])->filter(fn ($l) => ! empty($l['take']))->count()) ?: null)
+                        ->badge(fn (Get $get) => ($n = collect(self::flatLines($get('agreement_lines')))->filter(fn ($l) => ! empty($l['take']))->count()) ?: null)
                         ->schema(self::pendingFields($items, $isSale, $projectField)),
                     Tab::make('Anlaşma dışı')
                         ->icon('heroicon-o-pencil-square')
@@ -163,46 +165,17 @@ class AgreementForm
         ];
     }
 
+    /**
+     * Kalemler anlaşma başlığı altında gruplanır (kullanıcı 12.12, Seramik Park: iki anlaşmanın 14 kalemi tek listede karışıyordu,
+     * aynı mal — yapıştırıcı, palet — iki anlaşmada). Veri: agreement_lines = ['a<anlaşma id>' => [satırlar]]; flatLines düzleştirir.
+     */
     private static function pendingFields($items, bool $isSale, bool $projectField = true): array
     {
+        $groups = $items->groupBy(fn (AgreementItem $i) => self::groupKey($i->agreement_id));
+
         return array_values(array_filter([
-            Repeater::make('agreement_lines')
-                ->hiddenLabel()
-                ->addable(false)
-                ->deletable(false)
-                ->reorderable(false)
-                ->live()
-                ->columns(['default' => 1, 'md' => 3])
-                ->default($items->map(fn (AgreementItem $i) => [
-                    'agreement_item_id' => $i->id,
-                    'is_lump'           => $i->is_lump,
-                    'take'              => false,
-                    'quantity'          => null,
-                    'unit_price'        => $i->is_lump || $i->unit_price === null ? null : Money::format((float) $i->unit_price),
-                    'amount'            => null,
-                ])->values()->all())
-                ->schema([
-                    Hidden::make('agreement_item_id'),
-                    Hidden::make('is_lump'),
-                    Checkbox::make('take')
-                        ->label(fn (Get $get) => self::itemLabel($get('agreement_item_id'), true))
-                        ->live()
-                        ->columnSpanFull(),
-                    TextInput::make('quantity')
-                        ->label(fn (Get $get) => ($isSale ? 'Teslim edilen' : 'Gelen') . ' miktar'
-                            . (($u = self::unitOf($get('agreement_item_id'))) ? ' (' . $u . ')' : ''))
-                        ->numeric()
-                        ->minValue(0.01)
-                        ->required(fn (Get $get) => (bool) $get('take'))
-                        ->visible(fn (Get $get) => $get('take') && ! $get('is_lump')),
-                    MoneyInput::make('unit_price', 'Birim fiyat')
-                        ->required(false)
-                        ->visible(fn (Get $get) => $get('take') && ! $get('is_lump')),
-                    MoneyInput::make('amount', 'Yapılan iş tutarı')
-                        ->required(fn (Get $get) => (bool) $get('take'))
-                        ->helperText('Götürü işin ne kadarı yapıldı? (ör. yarısıysa toplamın yarısı)')
-                        ->visible(fn (Get $get) => $get('take') && $get('is_lump')),
-                ]),
+            Group::make($groups->map(fn ($groupItems, string $key) => self::agreementGroup($groupItems, $key, $isSale))->values()->all())
+                ->statePath('agreement_lines'),
 
             // Projesiz (Genel) anlaşmadan gelen mal: proje SEÇİLMEDEN kaydedilmez — "Anlaşmadaki proje" sessizce Genel oluyordu
             // (firma 7 22.10: iki projelik seramik anlaşması, 85.710 ₺ teslimat Genel'e gitti). Genel de açık seçenek.
@@ -221,6 +194,74 @@ class AgreementForm
                 ->helperText('Kapalıysa yeni fiyat yalnız bu teslimatta geçer.')
                 ->visible(fn (Get $get) => self::anyTaken($get)) : null,
         ]));
+    }
+
+    /** Tek anlaşmanın başlığı + kalemleri. Başlık: ad · proje · tarih; açıklama: o anlaşmadan gelecek mal. */
+    private static function agreementGroup($groupItems, string $key, bool $isSale): Section
+    {
+        $agreement = $groupItems->first()->agreement;
+        $remaining = $agreement->agreedTotal() > 0 ? $agreement->remainingTotal() : 0.0;
+
+        return Section::make(($isSale ? '📤 ' : '📥 ') . $agreement->title
+                . ($agreement->project ? ' · ' . $agreement->project->name : '')
+                . ($agreement->agreement_date ? ' · ' . $agreement->agreement_date->format('d.m.Y') : ''))
+            ->description($remaining > 0.009 ? ($isSale ? 'Teslim edilecek ' : 'Gelecek mal ') . Money::format($remaining) . ' ₺' : null)
+            ->compact()
+            ->schema([
+                Repeater::make($key)
+                    ->hiddenLabel()
+                    ->addable(false)
+                    ->deletable(false)
+                    ->reorderable(false)
+                    ->live()
+                    ->columns(['default' => 1, 'md' => 3])
+                    ->default($groupItems->map(fn (AgreementItem $i) => [
+                        'agreement_item_id' => $i->id,
+                        'is_lump'           => $i->is_lump,
+                        'take'              => false,
+                        'quantity'          => null,
+                        'unit_price'        => $i->is_lump || $i->unit_price === null ? null : Money::format((float) $i->unit_price),
+                        'amount'            => null,
+                    ])->values()->all())
+                    ->schema([
+                    Hidden::make('agreement_item_id'),
+                    Hidden::make('is_lump'),
+                    Checkbox::make('take')
+                        ->label(fn (Get $get) => self::itemLabel($get('agreement_item_id'), false))
+                        ->live()
+                        ->columnSpanFull(),
+                    TextInput::make('quantity')
+                        ->label(fn (Get $get) => ($isSale ? 'Teslim edilen' : 'Gelen') . ' miktar'
+                            . (($u = self::unitOf($get('agreement_item_id'))) ? ' (' . $u . ')' : ''))
+                        ->numeric()
+                        ->minValue(0.01)
+                        ->required(fn (Get $get) => (bool) $get('take'))
+                        ->visible(fn (Get $get) => $get('take') && ! $get('is_lump')),
+                    MoneyInput::make('unit_price', 'Birim fiyat')
+                        ->required(false)
+                        ->visible(fn (Get $get) => $get('take') && ! $get('is_lump')),
+                    MoneyInput::make('amount', 'Yapılan iş tutarı')
+                        ->required(fn (Get $get) => (bool) $get('take'))
+                        ->helperText('Götürü işin ne kadarı yapıldı? (ör. yarısıysa toplamın yarısı)')
+                        ->visible(fn (Get $get) => $get('take') && $get('is_lump')),
+                    ]),
+            ]);
+    }
+
+    private static function groupKey(int $agreementId): string
+    {
+        return 'a' . $agreementId;
+    }
+
+    /** Anlaşma satırları düz liste: gruplu (['a12' => [...]]) ya da eski düz biçim ([[agreement_item_id…], …]) — ikisi de okunur. */
+    public static function flatLines($state): array
+    {
+        $state = (array) ($state ?? []);
+        if ($state === [] || collect($state)->contains(fn ($l) => is_array($l) && array_key_exists('agreement_item_id', $l))) {
+            return array_values($state);
+        }
+
+        return collect($state)->flatMap(fn ($group) => array_values((array) $group))->values()->all();
     }
 
     /** Pencerede anlaşma kalemi işaretlendi mi? (alt kısmın tutar/ürün zorunluluğu o zaman düşer) */
@@ -246,7 +287,7 @@ class AgreementForm
         $byItem = $moves->whereNotNull('agreement_item_id')->groupBy('agreement_item_id');
 
         return [
-            'agreement_lines' => $items->map(function (AgreementItem $i) use ($byItem) {
+            'agreement_lines' => $items->groupBy(fn (AgreementItem $i) => self::groupKey($i->agreement_id))->map(fn ($group) => $group->map(function (AgreementItem $i) use ($byItem) {
                 $rows = $byItem->get($i->id);
                 $price = $rows?->first()?->unit_price ?? $i->unit_price;
 
@@ -258,7 +299,7 @@ class AgreementForm
                     'unit_price'        => $i->is_lump || $price === null ? null : Money::format((float) $price),
                     'amount'            => $rows && $i->is_lump ? Money::format((float) $rows->sum('amount')) : null,
                 ];
-            })->values()->all(),
+            })->values()->all())->all(),
             'lines' => $moves->whereNull('agreement_item_id')->map(fn ($m) => [
                 'product_id' => $m->product_id,
                 'quantity'   => number_format((float) $m->quantity, 2, '.', ''),
@@ -313,14 +354,14 @@ class AgreementForm
     /** İşaretli kalemlerden biri projesiz anlaşmada mı. */
     private static function takenWithoutProject(Get $get): bool
     {
-        $ids = collect($get('agreement_lines') ?? [])->filter(fn ($l) => ! empty($l['take']))->pluck('agreement_item_id')->filter();
+        $ids = collect(self::flatLines($get('agreement_lines')))->filter(fn ($l) => ! empty($l['take']))->pluck('agreement_item_id')->filter();
 
         return $ids->isNotEmpty() && AgreementItem::whereIn('id', $ids)->whereHas('agreement', fn ($q) => $q->whereNull('project_id'))->exists();
     }
 
     public static function anyTaken(Get $get, string $path = 'agreement_lines'): bool
     {
-        return collect($get($path) ?? [])->contains(fn ($l) => ! empty($l['take']));
+        return collect(self::flatLines($get($path)))->contains(fn ($l) => ! empty($l['take']));
     }
 
     /**
@@ -330,7 +371,7 @@ class AgreementForm
      */
     public static function extract(array $data): array
     {
-        $lines = array_values(array_filter((array) ($data['agreement_lines'] ?? []), fn ($l) => ! empty($l['take'])));
+        $lines = array_values(array_filter(self::flatLines($data['agreement_lines'] ?? []), fn ($l) => ! empty($l['take'])));
         $project = \App\Support\Features::places() ? ($data['agreement_project'] ?? null) : 'agreement';
         $project = $project === self::GENERAL ? null : $project;
         $priceToRest = (bool) ($data['agreement_price_to_rest'] ?? false);

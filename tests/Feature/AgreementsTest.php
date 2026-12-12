@@ -80,7 +80,7 @@ class AgreementsTest extends TestCase
             ->assertSeeHtml("mountAction('editPurchase', { purchase: " . $purchase->id . ' })');
 
         $page->mountAction('editPurchase', ['purchase' => $purchase->id]);
-        $rows = $page->instance()->mountedActions[0]['data']['agreement_lines'];
+        $rows = $this->agreementLinePaths($page);
         $keys = array_keys($rows);
         $this->assertTrue($rows[$keys[0]]['take']);                      // bu alıştaki tuğla işaretli, miktarıyla
         $this->assertEqualsWithDelta(200, (float) $rows[$keys[0]]['quantity'], 0.001);
@@ -102,7 +102,7 @@ class AgreementsTest extends TestCase
 
         // İşaret kaldırılınca anlaşmaya geri döner
         $page->mountAction('editPurchase', ['purchase' => $purchase->id]);
-        $keys = array_keys($page->instance()->mountedActions[0]['data']['agreement_lines']);
+        $keys = array_keys($this->agreementLinePaths($page));
         $page->set("mountedActions.0.data.agreement_lines.{$keys[0]}.take", false)->callMountedAction()->assertHasNoActionErrors();
         $this->assertEqualsWithDelta(0, $a->fresh()->loadForCard()->items[0]->deliveredQuantity(), 0.001);
 
@@ -375,18 +375,19 @@ class AgreementsTest extends TestCase
             ->assertFormFieldHidden('advance_amount');
         $page = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()]);
         // Alım Yaptım (basit, müteahhit): üstte "Anlaşmadan gelen"; Satış Yaptım'da satış anlaşması yok → bölüm gizli.
-        $page->mountAction('newLedgerEntry', ['type' => 'alis'])->assertFormFieldVisible('agreement_lines')
+        $page->mountAction('newLedgerEntry', ['type' => 'alis'])->assertFormFieldVisible('agreement_lines.a' . $a->id)
             ->assertFormFieldVisible('entry_date')->assertFormFieldExists('amount')   // iki sekme: Anlaşmadan | Anlaşma dışı
             ->assertActionDataSet(function (array $data) {
-                $this->assertCount(2, $data['agreement_lines']);
-                $this->assertFalse($data['agreement_lines'][array_key_first($data['agreement_lines'])]['take']); // işaretsiz gelir
+                $lines = \App\Support\Forms\AgreementForm::flatLines($data['agreement_lines']);
+                $this->assertCount(2, $lines);
+                $this->assertFalse($lines[0]['take']); // işaretsiz gelir
 
                 return [];
             })
             ->assertMountedActionModalSee('Anlaşma dışı')->unmountAction();
-        $page->mountAction('newLedgerEntry', ['type' => 'satis'])->assertFormFieldDoesNotExist('agreement_lines')
+        $page->mountAction('newLedgerEntry', ['type' => 'satis'])->assertFormFieldDoesNotExist('agreement_lines.a' . $a->id)
             ->assertFormFieldVisible('amount')->unmountAction();
-        $page->mountAction('newLedgerEntry', ['type' => 'odeme'])->assertFormFieldDoesNotExist('agreement_lines')->unmountAction();
+        $page->mountAction('newLedgerEntry', ['type' => 'odeme'])->assertFormFieldDoesNotExist('agreement_lines.a' . $a->id)->unmountAction();
         $page->mountAction('addAgreementItems', ['agreement' => $a->id])->assertFormFieldExists('lines')->unmountAction();
         $page->mountAction('changeAgreementPrice', ['item' => $a->items[0]->id])->assertFormFieldExists('unit_price')->unmountAction();
 
@@ -435,6 +436,65 @@ class AgreementsTest extends TestCase
             ->assertMountedActionModalDontSee('Anlaşma dışı')->assertFormFieldVisible('amount')->assertFormFieldVisible('description');
     }
 
+    /** Penceredeki anlaşma satırları (gruplu: a<anlaşma id>.<satır anahtarı>) → yol => satır, penceredeki sırayla. */
+    private function agreementLinePaths($page): array
+    {
+        $out = [];
+        foreach ($page->instance()->mountedActions[0]['data']['agreement_lines'] as $group => $rows) {
+            foreach ($rows as $key => $row) {
+                $out["{$group}.{$key}"] = $row;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Kullanıcı 12.12 (Seramik Park): iki anlaşmanın kalemleri tek listede karışıyordu, aynı mal iki anlaşmada. Alım Yaptım'da kalemler
+     * anlaşma başlığı altında gruplanır (ad · tarih, gelecek mal); satırda anlaşma adı tekrar etmez; kayıt aynen.
+     */
+    public function test_purchase_window_groups_items_by_agreement(): void
+    {
+        $banyo = $this->agreement([['product_id' => $this->product('Grup Yapıştırıcı A', 'torba')->id, 'quantity' => 64, 'unit_price' => 320]],
+            ['title' => 'Banyo Grubu', 'agreement_date' => '2026-04-01']);
+        $granit = $this->agreement([['product_id' => $this->product('Grup Yapıştırıcı B', 'torba')->id, 'quantity' => 448, 'unit_price' => 500],
+            ['product_id' => $this->product('Grup Derz', 'torba')->id, 'quantity' => 25, 'unit_price' => 650]],
+            ['title' => 'Granit Grubu', 'agreement_date' => '2026-10-16']);
+        $page = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()]);
+
+        $page->mountAction('newLedgerEntry', ['type' => 'alis'])
+            ->assertMountedActionModalSee('📥 Banyo Grubu')
+            ->assertMountedActionModalSee('01.04.2026')
+            ->assertMountedActionModalSee('Gelecek mal 20.480,00 ₺')
+            ->assertMountedActionModalSee('📥 Granit Grubu')
+            ->assertMountedActionModalSee('Gelecek mal 240.250,00 ₺')
+            ->assertMountedActionModalDontSee('Grup Yapıştırıcı B · Granit Grubu');
+        $data = $page->instance()->mountedActions[0]['data']['agreement_lines'];
+        $this->assertSame(['a' . $banyo->id, 'a' . $granit->id], array_keys($data));
+        $this->assertCount(1, $data['a' . $banyo->id]);
+        $this->assertCount(2, $data['a' . $granit->id]);
+
+        // İkinci anlaşmanın yapıştırıcısı işaretlenir → yalnız o anlaşmadan düşer.
+        $path = array_keys($this->agreementLinePaths($page))[1];
+        $page->set("mountedActions.0.data.agreement_lines.{$path}.take", true)
+            ->set("mountedActions.0.data.agreement_lines.{$path}.quantity", '40')
+            ->callMountedAction()->assertHasNoActionErrors();
+
+        $this->assertEqualsWithDelta(0, $banyo->fresh()->loadForCard()->items[0]->deliveredQuantity(), 0.001);
+        $this->assertEqualsWithDelta(40, $granit->fresh()->loadForCard()->items[0]->deliveredQuantity(), 0.001);
+        $this->assertEqualsWithDelta(-20000, $this->balance(), 0.01);
+    }
+
+    public function test_extract_reads_grouped_lines(): void
+    {
+        [$lines] = \App\Support\Forms\AgreementForm::extract(['agreement_lines' => [
+            'a3' => ['x' => ['agreement_item_id' => 1, 'take' => true, 'quantity' => 5]],
+            'a4' => ['y' => ['agreement_item_id' => 2, 'take' => false], 'z' => ['agreement_item_id' => 3, 'take' => true, 'quantity' => 2]],
+        ]]);
+
+        $this->assertSame([1, 3], array_column($lines, 'agreement_item_id'));
+    }
+
     public function test_extract_splits_window_data(): void
     {
         [$lines, $project, $rest, $data] = \App\Support\Forms\AgreementForm::extract([
@@ -470,7 +530,7 @@ class AgreementsTest extends TestCase
         $page = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()]);
         $take = function () use ($page) {
             $page->mountAction('newLedgerEntry', ['type' => 'alis']);
-            $key = array_key_first($page->instance()->mountedActions[0]['data']['agreement_lines']);
+            $key = array_key_first($this->agreementLinePaths($page));
             $page->set("mountedActions.0.data.agreement_lines.{$key}.take", true)
                 ->set("mountedActions.0.data.agreement_lines.{$key}.quantity", '10');
         };
@@ -493,7 +553,7 @@ class AgreementsTest extends TestCase
 
         // Yalnız anlaşmadan gelen (tutar boş) → tek alış belgesi, başka cari satırı yok
         $page->mountAction('newLedgerEntry', ['type' => 'alis']);
-        $key = array_key_first($page->instance()->mountedActions[0]['data']['agreement_lines']);
+        $key = array_key_first($this->agreementLinePaths($page));
         $page->set("mountedActions.0.data.agreement_lines.{$key}.take", true)
             ->set("mountedActions.0.data.agreement_lines.{$key}.quantity", '44.5')
             ->callMountedAction()->assertHasNoActionErrors();
@@ -504,7 +564,7 @@ class AgreementsTest extends TestCase
         // Kullanıcı 21.10: "anlaşmadan seçtim, sonra anlaşma dışı seçtim, kaydet dedim, anlaşmadan seçtiklerim kaydolmadı"
         // → sekme değiştirmek bir şey silmez: işaretli kalem (alış belgesi) + anlaşma dışı nakliye (elle satır) ikisi de yazılır.
         $page->mountAction('newLedgerEntry', ['type' => 'alis']);
-        $key = array_key_first($page->instance()->mountedActions[0]['data']['agreement_lines']);
+        $key = array_key_first($this->agreementLinePaths($page));
         $page->set("mountedActions.0.data.agreement_lines.{$key}.take", true)
             ->set("mountedActions.0.data.agreement_lines.{$key}.quantity", '10')
             ->set('mountedActions.0.data.amount', '2.500,00')
@@ -534,7 +594,7 @@ class AgreementsTest extends TestCase
 
         // Alım Yaptım (stoklu): Anlaşmadan 40 çuval un + anlaşma dışı 5 maya (ürün satırı)
         $page->mountAction('newPurchase');
-        $key = array_key_first($page->instance()->mountedActions[0]['data']['agreement_lines']);
+        $key = array_key_first($this->agreementLinePaths($page));
         $page->set("mountedActions.0.data.agreement_lines.{$key}.take", true)
             ->set("mountedActions.0.data.agreement_lines.{$key}.quantity", '40')
             ->set('mountedActions.0.data.lines', ['x' => ['product_id' => $maya->id, 'quantity' => 5, 'unit_price' => '20,00', 'amount' => '100,00']])
@@ -547,7 +607,7 @@ class AgreementsTest extends TestCase
 
         // Satış Yaptım (kalemli): yalnız Anlaşmadan 10 çuval → stok düşer, satış anlaşmasından düşer
         $page->mountAction('newSale');
-        $key = array_key_first($page->instance()->mountedActions[0]['data']['agreement_lines']);
+        $key = array_key_first($this->agreementLinePaths($page));
         $page->set("mountedActions.0.data.agreement_lines.{$key}.take", true)
             ->set("mountedActions.0.data.agreement_lines.{$key}.quantity", '10')
             ->callMountedAction()->assertHasNoActionErrors();
