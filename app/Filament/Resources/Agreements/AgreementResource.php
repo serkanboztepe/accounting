@@ -31,6 +31,9 @@ class AgreementResource extends Resource
 
     protected static ?int $navigationSort = 1;
 
+    // Kullanıcı 12.12: menüden kalktı — anlaşmalar kişinin sayfasından. Sayfalar duruyor: "Yeni anlaşma" (create?party=) cari sayfasından açılır.
+    protected static bool $shouldRegisterNavigation = false;
+
     public static function canAccess(): bool
     {
         return (bool) \App\Support\Features::agreements();

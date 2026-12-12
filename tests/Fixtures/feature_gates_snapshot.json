@@ -23,7 +23,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -144,7 +144,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -257,7 +257,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -379,7 +379,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -501,7 +501,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -631,7 +631,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -748,7 +748,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -870,7 +870,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -1000,7 +1000,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -1122,7 +1122,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -1247,7 +1247,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -1364,7 +1364,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -1493,7 +1493,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -1615,7 +1615,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -1745,7 +1745,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -1865,7 +1865,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -1983,7 +1983,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -2103,7 +2103,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -2220,7 +2220,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -2345,7 +2345,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -2470,7 +2470,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -2590,7 +2590,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -2707,7 +2707,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -2834,7 +2834,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -2954,7 +2954,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -3078,7 +3078,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -3210,7 +3210,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -3341,7 +3341,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -3462,7 +3462,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -3580,7 +3580,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -3699,7 +3699,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -3823,7 +3823,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -3949,7 +3949,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -4072,7 +4072,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -4193,7 +4193,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -4311,7 +4311,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -4432,7 +4432,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -4552,7 +4552,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -4680,7 +4680,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -4811,7 +4811,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -4924,7 +4924,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -5049,7 +5049,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -5172,7 +5172,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -5296,7 +5296,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -5413,7 +5413,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -5530,7 +5530,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -5662,7 +5662,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -5786,7 +5786,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -5899,7 +5899,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -6027,7 +6027,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -6146,7 +6146,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -6277,7 +6277,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -6403,7 +6403,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -6531,7 +6531,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -6663,7 +6663,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -6791,7 +6791,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -6908,7 +6908,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -7027,7 +7027,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -7160,7 +7160,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -7285,7 +7285,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -7417,7 +7417,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -7537,7 +7537,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -7655,7 +7655,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -7782,7 +7782,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -7914,7 +7914,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -8026,7 +8026,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -8150,7 +8150,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -8279,7 +8279,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -8406,7 +8406,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": false,
@@ -8535,7 +8535,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -8650,7 +8650,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -8772,7 +8772,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": false,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -8891,7 +8891,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
@@ -9017,7 +9017,7 @@
             },
             "App\\Filament\\Resources\\Agreements\\AgreementResource": {
                 "access": true,
-                "nav": true
+                "nav": false
             },
             "App\\Filament\\Resources\\AssistantMemories\\AssistantMemoryResource": {
                 "access": true,
