@@ -12,7 +12,7 @@ final class Numbers
     public static function in(string $text): array
     {
         $lower = mb_strtolower(strtr($text, ['İ' => 'i', 'I' => 'ı']), 'UTF-8');
-        preg_match_all('/(?<![\p{L}\d.,:\/])(\d[\d.,]*)(\s*(bin|milyon|mn|m)(?![\p{L}]))?/u', $lower, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        preg_match_all('/(?<![\p{L}\d.,:\/])(\d[\d.,]*)(\s*(bin(?:e|i|in|de|den|lik)?|milyon(?:a|u|un|da|dan|luk)?|mn|m)(?![\p{L}]))?/u', $lower, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         $out = [];
         foreach ($all as $m) {
             $raw = rtrim($m[1][0], '.,');
@@ -29,10 +29,8 @@ final class Numbers
             } else {
                 continue; // 8.11, 08.11.2026 — tarih
             }
-            $unit = $m[3][0] ?? null;
-            $value *= match ($unit) {
-                'bin' => 1000, 'milyon', 'mn', 'm' => 1000000, default => 1,
-            };
+            $unit = $m[3][0] ?? null; // ekli söyleniş de birim: "90 bine sattım", "1 milyondan" (17.12 Alim)
+            $value *= $unit === null ? 1 : (str_starts_with($unit, 'bin') ? 1000 : 1000000);
             $out[] = round($value, 2);
         }
 

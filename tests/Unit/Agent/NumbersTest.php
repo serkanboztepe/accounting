@@ -17,6 +17,9 @@ class NumbersTest extends TestCase
         $this->assertSame([1500000.0], Numbers::in('1.5 milyon'));
         $this->assertSame([742.0, 120.0], Numbers::in('742 -120 olacak'));
         $this->assertSame([12.5], Numbers::in('12,5 kg'));
+        $this->assertSame([90000.0, 225000.0, 315000.0], Numbers::in('Kapı pencere Yi 90 bine sattım aldım demiri 225 bine sattım aldım toplam 315 bin'));
+        $this->assertSame([50000.0, 2000000.0, 30000.0], Numbers::in("50 binden fazla, 2 milyonluk iş, 30 bin'e verdim"));
+        $this->assertSame([5.0], Numbers::in('5 bina yaptık'), '"bina" birim değil');
     }
 
     public function test_dates_and_times_are_not_money(): void

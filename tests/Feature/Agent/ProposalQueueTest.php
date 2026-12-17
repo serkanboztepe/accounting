@@ -319,6 +319,30 @@ class ProposalQueueTest extends TestCase
         $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE));
     }
 
+    /** 17.12 Alim: "90 bine sattım…" cevabına gelen "kime sattın?" ilk sorunun yerine geçer; başka kayıttan sonra cevaplanmış ilk soru sorulmaz. */
+    public function test_follow_up_after_reply_repeating_the_amounts_replaces_the_question(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::clear(self::PHONE);
+        $ozkan = Party::create(['name' => 'Soru Testi Özkan']);
+        $this->tool("Özkan yıkım bitti 15 ton demir çıktı 225 bin tl 90.000 TL'ye kapı pencere verildi", 'ask',
+            ['question' => 'Demir 225.000 ₺ ve kapı pencere 90.000 ₺ nasıl yazılsın?', 'options' => ['Başkasına sattım', 'Özkan\'dan düştüm']]);
+        $this->tool('Kapı pencere Yi 90 bine sattım aldım demiri 225 bine sattım aldım toplam 315 bin', 'ask',
+            ['question' => 'Kime sattın?', 'options' => ['Özkan', 'Başkasına']]);
+        $open = \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE);
+        $this->assertCount(1, $open, 'cevaplanan ilk soru açık kalmaz');
+        $this->assertStringContainsString('Kime sattın?', $open[0]['question']);
+
+        [, $out] = $this->tool('Barbaros hafriyattan 30 bin daha borçlu', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $ozkan->id, 'amount' => 30000, 'paid' => false, 'description' => 'Hafriyat']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        [, $out] = $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertStringNotContainsString('nasıl yazılsın', $out['confirmed'], 'cevaplanmış soru yeniden sorulmaz');
+
+        [, $out] = $this->tool('315.000 kazanç sağladım', 'propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $ozkan->id, 'amount' => 315000, 'paid' => true, 'description' => 'Yıkım']]]]);
+        AgentProposal::markSent($out['proposal_id']);
+        $this->tool('Evet', 'confirm', ['proposal_id' => $out['proposal_id']]);
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE), '315.000 yazılınca devam sorusu da kapanır');
+    }
+
     /** Yapısal: ajan "bu mesaj şu sorunun cevabı" der (answered_questions) — propose ve reminder_done ile soru kapanır. */
     public function test_agent_marks_a_question_answered(): void
     {

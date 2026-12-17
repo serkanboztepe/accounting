@@ -52,11 +52,15 @@ final class PendingQuestions
     {
         $numbers = self::amounts($source);
         $list = array_values(array_filter(self::all($phone), fn ($q) => $q['source'] !== $source));
-        if ($numbers === [] && $list !== []) {
-            // Tutarsız cevaba gelen ikinci soru ("2" → "kaç çuval?") aynı işin devamıdır: son sorunun yerine geçer, işin tutarı korunur.
-            $last = array_pop($list);
+        $last = end($list) ?: null;
+        $sameJob = $last !== null && ($numbers === [] || array_filter($numbers, fn ($n) => array_filter($last['numbers'], fn ($q) => abs($q - $n) < 0.5)) !== []);
+        if ($sameJob) {
+            // Cevaba gelen ikinci soru aynı işin devamıdır, son sorunun yerine geçer: cevapta tutar yok ("2" → "kaç çuval?") ya da
+            // cevap sorunun tutarını tekrarlıyor (17.12 Alim: "90 bine sattım…" → "kime sattın?"; ilk soru ayrıca yeniden sorulmaz).
+            array_pop($list);
+            $merged = array_values(array_unique([...$last['numbers'], ...$numbers], SORT_REGULAR));
             $list[] = ['question' => $question, 'at' => now()->getTimestamp(), 'answered' => false,
-                'numbers' => $last['numbers'] !== [] ? $last['numbers'] : self::amounts($question)] + $last;
+                'numbers' => $merged !== [] ? $merged : self::amounts($question)] + $last;
             Cache::put(self::key($phone), $list, now()->addHours(self::HOURS));
 
             return;
