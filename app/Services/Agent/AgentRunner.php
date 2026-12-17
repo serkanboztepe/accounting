@@ -99,7 +99,7 @@ final class AgentRunner
                     continue;
                 }
                 if ($unverified !== []) {
-                    $text .= "\n\n⚠️ Bu tutarı şu an kayıttan teyit edemedim; güncel durum için *ekstre* yazabilirsin.";
+                    $text .= "\n\n⚠️ Bu tutarı şu an kayıtlarla eşleştiremedim; kesin rakam için bana bir kez daha sorabilirsin.";
                 }
                 $steps[] = ['step' => $step, 'text' => $text, 'stop' => $stop];
                 break;

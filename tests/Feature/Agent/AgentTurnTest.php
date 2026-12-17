@@ -240,7 +240,31 @@ class AgentTurnTest extends TestCase
 
         $this->model($this->say('Borcun 777.777,00 ₺.'), $this->say('Borcun 777.777,00 ₺.'));
         $this->send('borcum ne');
-        $this->assertStringContainsString('kayıttan teyit edemedim', (string) $this->lastOut(), 'ikinci seferde de okunmadıysa not düşülür');
+        $this->assertStringContainsString('kayıtlarla eşleştiremedim', (string) $this->lastOut(), 'ikinci seferde de okunmadıysa not düşülür');
+        $this->assertStringNotContainsString('ekstre', (string) $this->lastOut(), 'gider kaleminde ekstre yok — müşteriyi oraya yollamaz');
+    }
+
+    /** 17.12 Oktay: ajanın okuduğu fişleri kendisinin toplaması (3.605,30) ve toplamların toplamı (6.577,90) eski rakam sayılmaz. */
+    public function test_agent_own_sum_of_read_amounts_passes_the_amount_lock(): void
+    {
+        // Her fiş ayrı kişide: araç sonucunda yürüyen bakiye toplamı ele vermesin — toplamı ajan kendisi yapar.
+        $calls = [];
+        foreach ([171813, 119018, 69699, 107260, 150000, 40000] as $i => $kurus) {
+            $p = Party::create(['name' => 'Toplam Market ' . $i]);
+            PartyLedgerEntry::create(['party_id' => $p->id, 'type' => 'alis', 'amount' => $kurus / 100, 'entry_date' => '2026-12-01', 'description' => 'Fiş']);
+            $calls[] = ['party_overview', ['party_id' => $p->id]];
+        }
+        $party = $p;
+        $text = 'Market *3.605,30 ₺*: 1.718,13 ₺, 1.190,18 ₺, 696,99 ₺. Ekmek 1.072,60 ₺, yakıt 1.500 ₺, kontör 400 ₺. Toplam *6.577,90 ₺*.';
+        $this->model($this->toolUse(...$calls), $this->say($text));
+        $this->send('çobanlar markete ne harcamış');
+        $this->assertSame($text, $this->lastOut());
+        $this->assertCount(2, $this->sent, 'yeniden okumaya gönderilmedi');
+
+        $this->model($this->toolUse(['party_overview', ['party_id' => $party->id]]), $this->say('Toplam 9.999,99 ₺; fişler 1.718,13 ₺ ve 1.190,18 ₺.'),
+            $this->say('Toplam 9.999,99 ₺; fişler 1.718,13 ₺ ve 1.190,18 ₺.'));
+        $this->send('ne kadar');
+        $this->assertStringContainsString('eşleştiremedim', (string) $this->lastOut(), 'tutmayan toplam yine işaretlenir');
     }
 
     public function test_text_without_a_card_cannot_claim_a_save(): void

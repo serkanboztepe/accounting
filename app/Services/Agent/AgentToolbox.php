@@ -66,8 +66,51 @@ final class AgentToolbox
             }
             $out[] = $n;
         }
+        $out = array_values(array_unique($out, SORT_REGULAR));
 
-        return array_values(array_unique($out, SORT_REGULAR));
+        return $out === [] ? [] : $this->dropOwnTotals($text, $out);
+    }
+
+    /**
+     * Ajanın kendi topladığı tutar (17.12, Oktay: 3 market fişi = 3.605,30 ₺) kayıtta tek başına geçmez: aynı cevapta yazdığı
+     * doğrulanmış tutarların toplamıysa doğrulanmış sayılır; yeni doğrulanan toplam bir üst toplamın parçası olabilir.
+     *
+     * @param  list<float>  $unverified
+     * @return list<float>
+     */
+    private function dropOwnTotals(string $text, array $unverified): array
+    {
+        preg_match_all('/(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)\s*(?:₺|tl(?!\p{L})|lira)/iu', $text, $m);
+        $cents = fn (float $n) => (int) round($n * 100);
+        $pending = array_map($cents, $unverified);
+        $parts = [];
+        foreach ($m[1] as $raw) {
+            $c = $cents(Ops\Numbers::in($raw)[0] ?? 0);
+            if ($c > 0 && ! in_array($c, $pending, true)) {
+                $parts[] = $c;
+            }
+        }
+        do {
+            $changed = false;
+            $sums = [0 => 0]; // toplam => kaç parça
+            foreach (array_slice($parts, 0, 20) as $p) {
+                foreach ($sums as $s => $k) {
+                    if (count($sums) > 50000) {
+                        break 2;
+                    }
+                    $sums[$s + $p] ??= $k + 1;
+                }
+            }
+            foreach ($pending as $i => $c) {
+                if (($sums[$c] ?? 0) >= 2) {
+                    $parts[] = $c;
+                    unset($pending[$i]);
+                    $changed = true;
+                }
+            }
+        } while ($changed && $pending !== []);
+
+        return array_values(array_filter($unverified, fn ($n) => in_array($cents($n), $pending, true)));
     }
 
     /** Araç sonucundaki tüm rakamlar (sayı alanları ve metin içindekiler). */
