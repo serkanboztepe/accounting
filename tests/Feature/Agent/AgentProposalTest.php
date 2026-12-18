@@ -250,6 +250,22 @@ class AgentProposalTest extends TestCase
         $this->assertNull(Party::where('name', 'Gürbüz')->first(), 'yeni kişi öneride açılmaz');
     }
 
+    /** Tok 17.12: "Özkan Varlı'nın işinde 315.000 kazanç" → alıcı Özkan yazıldı. Karşı taraf müşteriden gelmediyse (party_assumed) kart çıkmaz, sorulur. */
+    public function test_assumed_party_is_asked_not_carded(): void
+    {
+        $party = Party::create(['name' => 'Özkan Varlı QA']);
+        $rows = PartyLedgerEntry::count();
+
+        $p = $this->propose($this->rec(['kind' => 'sale', 'party_id' => $party->id, 'amount' => 315000, 'paid' => true, 'party_assumed' => true, 'description' => 'Yıkım demir + kapı pencere']));
+        $this->assertFalse($p['ok']);
+        $this->assertStringContainsString('party_assumed', $p['issues'][0]);
+        $this->assertStringContainsString('kime sattı', $p['issues'][0]);
+        $this->assertSame($rows, PartyLedgerEntry::count(), 'yazmadı');
+
+        $p = $this->propose($this->rec(['kind' => 'sale', 'party_id' => $party->id, 'amount' => 315000, 'paid' => true, 'description' => 'Yıkım demir + kapı pencere']));
+        $this->assertTrue($p['ok'], 'müşteri söylediyse (işaret yok) kart olur');
+    }
+
     /**
      * Kent 22.11: "1200 m³ beton… toplam 1.400.000" → ajan 3 seçenek sordu, "Pardon evet 4.800.000" cevabını "hepsi ödendi" saydı;
      * varsayım cümlesi kartla gitmedi. Ödendi bilgisi müşteriden gelmediyse (paid_assumed) kart çıkmaz, sorulur.

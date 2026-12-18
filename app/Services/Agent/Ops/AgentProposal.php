@@ -440,6 +440,11 @@ final class AgentProposal
             return ['Ödendi bilgisi müşteriden gelmedi (paid_assumed). Kart çıkarmadan sor: ödendi mi, ödendiyse ne kadarı? '
                 . 'Cevaba göre paid_assumed olmadan yeniden öner.'];
         }
+        // Ajan karşı tarafı müşteriden almadığını işaretledi: kart çıkmaz, sorulur (Tok 17.12: "Özkan Varlı'nın işinde 315.000 kazanç" → alıcı Özkan yazıldı).
+        if (! empty($entry['party_assumed'])) {
+            return ['Karşı taraf müşteriden gelmedi (party_assumed). Kart çıkarmadan sor: kime sattı / kimden aldı, kimin hesabına yazılsın? '
+                . 'Cevaba göre party_assumed olmadan yeniden öner.'];
+        }
         $r =in_array($entry['kind'] ?? null, OperationAdapter::EXTENDED_KINDS, true)
             ? OperationAdapter::extended($entry, $phone, $sourceText) : OperationAdapter::record($entry, $phone, $sourceText);
         if ($r['issues'] !== []) {
