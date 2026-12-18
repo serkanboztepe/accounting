@@ -64,6 +64,15 @@ final class RecurringDraft
         return $r->text . ' — ' . $r->scheduleText() . ' ' . Money::format((float) $r->amount) . ' ₺' . ($r->project ? ' (' . $r->project->name . ')' : '');
     }
 
+    /** Yeni kurulanla aynı adlı (büyük/küçük harf ve boşluk farkı sayılmaz), aynı yerdeki etkin düzenli giderler — değişiklikte durur. */
+    private static function replaced(Reminder $draft)
+    {
+        $key = fn (?string $t) => preg_replace('/\s+/u', ' ', mb_strtolower(trim(strtr((string) $t, ['İ' => 'i', 'I' => 'ı'])), 'UTF-8'));
+
+        return self::active()->where('project_id', $draft->project_id)->get()
+            ->filter(fn (Reminder $r) => $key($r->text) === $key($draft->text))->values();
+    }
+
     /** Durdurulacaklar: metninde aranan kelime geçen etkin düzenli giderler. */
     public static function matches(array $d)
     {
@@ -108,6 +117,15 @@ final class RecurringDraft
         }
         $draft = self::model($d, '');
         $category = self::categoryName($d);
+        $old = self::replaced($draft);
+        if ($old->isNotEmpty()) {
+            return "🔁 *Düzenli gider değişiyor — kontrol et:*\n"
+                . $old->map(fn (Reminder $r) => '• ' . $r->text . ' — ' . $r->scheduleText() . ' ' . Money::format((float) $r->amount) . ' ₺ → '
+                    . ($r->scheduleText() === $draft->scheduleText() ? '' : $draft->scheduleText() . ' ') . Money::format((float) $draft->amount) . ' ₺'
+                    . ($draft->project ? ' (' . $draft->project->name . ')' : ''))->implode("\n") . "\n"
+                . ($category ? '• Kategori: ' . $category . "\n" : '')
+                . '• Yeni tutar ' . $draft->event_date->format('d.m.Y') . ' tarihinden itibaren yazılır, eskisi durur';
+        }
 
         return "🔁 *Düzenli gider — kontrol et:*\n"
             . '• ' . self::line($draft) . "\n"
@@ -126,6 +144,11 @@ final class RecurringDraft
         }
         $r = self::model($d, $phone);
         $r->expense_category_id = self::categoryId($d);
+        // Aynı adla açık düzenli gider varsa bu bir değişikliktir (Oktay 18.12 "dört ekmek olarak değiştir" → eskisi açık kaldı, ikisi yazılacaktı).
+        $old = self::replaced($r);
+        if ($old->isNotEmpty()) {
+            \App\Models\ActivityLog::updateQuery(Reminder::whereKey($old->pluck('id')), ['status' => 'cancelled', 'next_fire_at' => null]);
+        }
         $today = Carbon::now(Reminder::TIMEZONE)->startOfDay();
         // "Bugünden" denirse bugünkü hemen yazılır (saati söylendiyse ve henüz gelmediyse o saatte); sıradaki yarından itibaren.
         $written = $r->event_date->toDateString() === $today->toDateString() && (empty($d['recurring_time']) || $r->eventAt()->lte(now()));
@@ -135,7 +158,8 @@ final class RecurringDraft
             $r->postExpense($today);
         }
 
-        return ['✅ Düzenli gider kuruldu: ' . self::line($r)
+        return [($old->isNotEmpty() ? '✅ Düzenli gider değişti: ' : '✅ Düzenli gider kuruldu: ') . self::line($r)
+            . ($old->isNotEmpty() ? ' (eskisi: ' . Money::format((float) $old->first()->amount) . ' ₺, durdu)' : '')
             . ($written ? "\n📝 Bugünkü yazıldı: " . Money::format((float) $r->amount) . ' ₺' : '')
             . ($r->next_fire_at ? "\nSıradaki: " . $r->next_fire_at->setTimezone(Reminder::TIMEZONE)->format('d.m.Y') . ' ' . self::at($r) . ' kendiliğinden yazılır, sana haber veririm.' : '')
             . "\nDurdurmak için *" . mb_strtolower(trim($r->text)) . ' giderini durdur* yaz.', null];

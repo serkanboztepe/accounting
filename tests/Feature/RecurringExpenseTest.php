@@ -191,6 +191,30 @@ class RecurringExpenseTest extends TestCase
         $this->assertSame(0, Expense::where('description', 'Çobanlar ekmek')->count());
     }
 
+    /** Oktay 18.12 "çobanların ekmek giderini dört ekmek olarak değiştir": yeni kuruldu, eskisi açık kaldı (günde 34,60 + 69,20). Aynı adlı = değişiklik. */
+    public function test_same_name_recurring_expense_replaces_the_old_one(): void
+    {
+        $old = $this->bread();
+        $other = $this->bread(['text' => 'Süt kovası', 'amount' => 50]);
+
+        $this->ai(['kind' => 'recurring_expense', 'amount' => 69.20, 'description' => 'Çobanlar  EKMEK', 'recurring_frequency' => 'daily']);
+        $card = $this->send('Çobanların ekmek giderini dört ekmek olarak değiştir');
+        $this->assertStringContainsString('Düzenli gider değişiyor', $card);
+        $this->assertStringContainsString('her gün 34,60 ₺ → 69,20 ₺', $card);
+        $this->assertStringContainsString('eskisi durur', $card);
+
+        $done = $this->send('evet');
+        $this->assertStringContainsString('Düzenli gider değişti', $done);
+        $this->assertStringContainsString('eskisi: 34,60 ₺, durdu', $done);
+        $this->assertSame('cancelled', $old->fresh()->status);
+        $this->assertSame('active', $other->fresh()->status, 'başka adlı gider durmaz');
+
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake();
+        $this->runAt($this->today()->addDay()->setTime(8, 1));
+        $this->assertSame([69.2], Expense::where('description', 'like', 'Çobanlar%')->pluck('amount')->map(fn ($a) => (float) $a)->all(), 'yalnız yeni tutar yazılır');
+    }
+
     public function test_missing_frequency_is_asked_not_guessed(): void
     {
         $this->ai(['kind' => 'recurring_expense', 'amount' => 34.60, 'description' => 'Ekmek']);
