@@ -54,50 +54,85 @@ final class RevenueQuickAnswer
         if (abs($all['revenue']) < 0.01) {
             return '📊 ' . $title . ': satış yazılmamış.';
         }
+        // Ciro = kasaya giren (peşin); veresiye satış altta ayrı (kullanıcı 18.12, herkese aynı — Akkuş: "Onur Sünnetçi'yi ciroya ekleme").
+        $date = $day->toDateString();
+        $credit = self::partySales($date)['credit'];
+        $creditTotal = array_sum($credit);
+        $ciro = round($all['revenue'] - $creditTotal, 2);
 
-        $lines = ['📊 *' . $title . ': ' . Money::format($all['revenue'], 0) . ' ₺*'];
+        $lines = [abs($ciro) >= 0.01 ? '📊 *' . $title . ': ' . Money::format($ciro, 0) . ' ₺*' : '📊 ' . $title . ': peşin satış yok'];
         $listed = 0.0;
         if (Features::places()) {
             foreach (Project::orderBy('name')->get(['id', 'name']) as $branch) {
                 $r = MonthlyResult::forRange($day, $day, $branch->id);
-                if (abs($r['revenue']) < 0.01) {
+                $own = round($r['revenue'] - array_sum(self::partySales($date, $branch->id)['credit']), 2);
+                if (abs($own) < 0.01) {
                     continue;
                 }
-                $lines[] = '• ' . $branch->name . ': ' . Money::format($r['revenue'], 0) . ' ₺' . self::cashCard($r['cash'], $r['bank']);
-                $listed += $r['revenue'];
+                $lines[] = '• ' . $branch->name . ': ' . Money::format($own, 0) . ' ₺' . self::cashCard($r['cash'], $r['bank']);
+                $listed += $own;
             }
         }
-        // Yere yazılmamış kişiye satışlar (veresiye ya da peşin): kişi kişi.
-        $placeFilter = fn ($q) => Features::places() ? $q->whereNull('project_id') : $q;
-        $date = $day->toDateString();
-        $byParty = [];
-        $ledger = $placeFilter(PartyLedgerEntry::where('type', PartyLedgerEntry::TYPE_SALE)->whereNull('sale_id')
-            ->withoutCarriedBalances()->whereDate('entry_date', $date))->with('party:id,name')->get();
-        foreach ($ledger as $e) {
-            $name = $e->party?->name ?? '—';
-            $byParty[$name] = ($byParty[$name] ?? 0) + (float) $e->amount;
-        }
-        foreach ($placeFilter(Sale::whereNotNull('party_id')->whereDate('sale_date', $date))->with('party:id,name')->get() as $s) {
-            $name = $s->party?->name ?? '—';
-            $byParty[$name] = ($byParty[$name] ?? 0) + (float) $s->total_amount;
-        }
-        foreach ($byParty as $name => $amount) {
+        // Yere yazılmamış kişiye PEŞİN satışlar: kişi kişi.
+        foreach (self::partySales($date, Features::places() ? 'none' : null)['paid'] as $name => $amount) {
             $lines[] = '• Satış — ' . $name . ': ' . Money::format($amount, 0) . ' ₺';
             $listed += $amount;
         }
         // Kalan (yere yazılmamış kasa, iade…): toplam her zaman tutsun.
-        $rest = round($all['revenue'] - $listed, 2);
-        if (abs($rest) >= 0.01) {
+        $rest = round($ciro - $listed, 2);
+        if (abs($rest) >= 0.01 && abs($ciro) >= 0.01) {
             $lines[] = '• ' . (Features::places() ? 'Şubesiz / diğer' : 'Kasa / diğer') . ': ' . Money::format($rest, 0) . ' ₺';
         }
         if ($all['cash'] + $all['bank'] > 0) {
-            // Nakit + kart + veresiye = ciro (05.12: veresiye ayrı yazılmayınca alt satır toplamı tutmuyordu).
-            $credit = round($all['revenue'] - $all['cash'] - $all['bank'], 2);
+            $other = round($ciro - $all['cash'] - $all['bank'], 2);
             $lines[] = 'Nakit ' . Money::format($all['cash'], 0) . ' ₺ · Kart ' . Money::format($all['bank'], 0) . ' ₺'
-                . ($credit >= 0.01 ? ' · Veresiye ' . Money::format($credit, 0) . ' ₺' : '');
+                . ($other >= 0.01 ? ' · Diğer peşin ' . Money::format($other, 0) . ' ₺' : '');
+        }
+        if ($creditTotal >= 0.01) {
+            $who = count($credit) === 1 ? (string) array_key_first($credit)
+                : implode(' · ', array_map(fn ($n, $a) => $n . ' ' . Money::format($a, 0), array_keys($credit), $credit));
+            $lines[] = "\n📒 Veresiye: " . Money::format($creditTotal, 0) . ' ₺ (' . $who . ')';
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Günün kişiye satışları, kişi kişi: peşin (parası o an alınan) ve veresiye. Belgeli kişili satış veresiyedir (TradeDesk::salesSummary ile
+     * aynı); başlıksız cari satırının yanında aynı anda yazılmış "Satış tahsilatı" varsa o kadarı peşindir (WhatsApp "sattım, parasını aldım").
+     *
+     * @param  int|'none'|null  $scope  null = hepsi, int = o şube, 'none' = şubesiz
+     * @return array{paid: array<string, float>, credit: array<string, float>}
+     */
+    public static function partySales(string $date, int|string|null $scope = null): array
+    {
+        $p = fn ($q) => match (true) {
+            is_int($scope) => $q->where('project_id', $scope),
+            $scope === 'none' => $q->whereNull('project_id'),
+            default => $q,
+        };
+        $out = ['paid' => [], 'credit' => []];
+        $add = function (string $bucket, string $name, float $amount) use (&$out) {
+            if ($amount >= 0.01) {
+                $out[$bucket][$name] = round(($out[$bucket][$name] ?? 0) + $amount, 2);
+            }
+        };
+        foreach ($p(Sale::whereNotNull('party_id')->whereDate('sale_date', $date))->with('party:id,name')->get() as $s) {
+            $add('credit', $s->party?->name ?? '—', (float) $s->total_amount);
+        }
+        $ledger = $p(PartyLedgerEntry::where('type', PartyLedgerEntry::TYPE_SALE)->whereNull('sale_id')
+            ->withoutCarriedBalances()->whereDate('entry_date', $date))->with('party:id,name')->get();
+        foreach ($ledger as $e) {
+            $paid = $e->created_at === null ? 0.0 : (float) PartyLedgerEntry::where('party_id', $e->party_id)
+                ->where('type', PartyLedgerEntry::TYPE_COLLECTION)->whereDate('entry_date', $date)
+                ->where('description', 'like', 'Satış tahsilatı%')
+                ->whereBetween('created_at', [$e->created_at->copy()->subSeconds(5), $e->created_at->copy()->addSeconds(5)])->sum('amount');
+            $paid = min($paid, (float) $e->amount);
+            $add('paid', $e->party?->name ?? '—', $paid);
+            $add('credit', $e->party?->name ?? '—', (float) $e->amount - $paid);
+        }
+
+        return $out;
     }
 
     private static function cashCard(float $cash, float $bank): string

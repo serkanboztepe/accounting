@@ -67,15 +67,15 @@ class RevenueQuickAnswerTest extends TestCase
 
         $text = RevenueQuickAnswer::answer('Dünkü ciro');
         $day = now('Europe/Istanbul')->subDay()->startOfDay();
-        $this->assertSame(98261.0, MonthlyResult::forRange($day, $day)['revenue']);
-        $this->assertStringContainsString('Dünkü ciro (10 Mart): 98.261 ₺', $text);
+        $this->assertSame(98261.0, MonthlyResult::forRange($day, $day)['revenue'], 'Ay Sonucu / haftalık özet değişmedi: veresiye dahil');
+        // 18.12 kullanıcı: ciro = peşin (kasaya giren); veresiye altta ayrı — herkese aynı.
+        $this->assertStringContainsString('Dünkü ciro (10 Mart): 92.659 ₺', $text);
         $this->assertStringContainsString('• Araştırma QA: 47.297 ₺ (nakit 9.250 · kart 38.047)', $text);
         $this->assertStringContainsString('• Ergenekon QA: 26.002 ₺ (nakit 5.950 · kart 20.052)', $text);
         $this->assertStringContainsString('• İzzetpaşa QA: 19.360 ₺ (nakit 4.500 · kart 14.860)', $text);
-        $this->assertStringContainsString('• Satış — Onur Sünnetçi QA: 5.602 ₺', $text);
-        $this->assertStringContainsString('Nakit 19.700 ₺ · Kart 72.959 ₺ · Veresiye 5.602 ₺', $text, 'nakit + kart + veresiye = ciro (05.12)');
-        // Kayıt kartındaki "Bugün/10 Mart" satırı aynı hesap: veresiye dahil (Akkuş 05.12: kart 87.955, rapor 92.256).
-        $this->assertStringContainsString('ciro 98.261,00', \App\Services\Whatsapp\TradeDraft::daySummary('2031-03-10'));
+        $this->assertStringNotContainsString('• Satış — Onur', $text, 'veresiye ciro listesinde değil');
+        $this->assertStringContainsString("Nakit 19.700 ₺ · Kart 72.959 ₺\n\n📒 Veresiye: 5.602 ₺ (Onur Sünnetçi QA)", $text);
+        $this->assertStringContainsString('ciro 92.659,00 · veresiye 5.602,00 ₺', \App\Services\Whatsapp\TradeDraft::daySummary('2031-03-10'));
         $this->assertStringNotContainsString('diğer', $text, 'satırlar toplamı tutuyor');
 
         $this->assertStringContainsString('Bugünkü ciro (11 Mart): 1.000 ₺', RevenueQuickAnswer::answer('bugünkü ciro'));
@@ -90,10 +90,36 @@ class RevenueQuickAnswerTest extends TestCase
             'direction' => 'borc', 'amount' => 25000, 'description' => 'Nakliye']);
 
         $text = RevenueQuickAnswer::answer('dünkü ciro');
-        $this->assertStringContainsString('28.000 ₺', $text);
-        $this->assertStringContainsString('• Satış — Ali QA: 25.000 ₺', $text);
+        $this->assertStringContainsString('Dünkü ciro (10 Mart): 3.000 ₺', $text);
+        $this->assertStringContainsString('📒 Veresiye: 25.000 ₺ (Ali QA)', $text);
         $this->assertStringContainsString('• Kasa / diğer: 3.000 ₺', $text);
-        $this->assertStringNotContainsString('QA:', str_replace(['Ali QA:'], '', $text), 'şube satırı yok');
+        $this->assertStringNotContainsString('QA:', str_replace('(Ali QA)', '', $text), 'şube satırı yok');
+    }
+
+    /** Çiftlik (18.12): yalnız veresiye süt → "peşin satış yok" + veresiye; parası o an alınan kişi satışı peşindir (Alim 315.000). */
+    public function test_only_credit_sales_and_paid_party_sale(): void
+    {
+        config(['modules' => ModuleProfiles::resolve('alacak_verecek', []), 'app.profile' => 'alacak_verecek']);
+        $firin = Party::create(['name' => 'Akkuş Fırın QA']);
+        PartyLedgerEntry::create(['party_id' => $firin->id, 'entry_date' => '2031-03-10', 'type' => PartyLedgerEntry::TYPE_SALE,
+            'direction' => 'borc', 'amount' => 690, 'description' => '23 litre süt']);
+        $this->assertSame("📊 Dünkü ciro (10 Mart): peşin satış yok\n\n📒 Veresiye: 690 ₺ (Akkuş Fırın QA)", RevenueQuickAnswer::answer('dünkü ciro'));
+
+        $ahmet = Party::create(['name' => 'Ahmet QA']);
+        PartyLedgerEntry::create(['party_id' => $ahmet->id, 'entry_date' => '2031-03-10', 'type' => PartyLedgerEntry::TYPE_SALE,
+            'direction' => 'borc', 'amount' => 5000, 'description' => 'Saman']);
+        PartyLedgerEntry::create(['party_id' => $ahmet->id, 'entry_date' => '2031-03-10', 'type' => PartyLedgerEntry::TYPE_COLLECTION,
+            'direction' => 'alacak', 'amount' => 5000, 'description' => 'Satış tahsilatı — Saman']);
+        $text = RevenueQuickAnswer::answer('dünkü ciro');
+        $this->assertStringContainsString('Dünkü ciro (10 Mart): 5.000 ₺', $text);
+        $this->assertStringContainsString('• Satış — Ahmet QA: 5.000 ₺', $text);
+        $this->assertStringContainsString('📒 Veresiye: 690 ₺ (Akkuş Fırın QA)', $text);
+        $this->assertStringNotContainsString('Ahmet QA)', $text, 'parası alınan satış veresiye değil');
+
+        $veli = Party::create(['name' => 'Veli QA']);
+        PartyLedgerEntry::create(['party_id' => $veli->id, 'entry_date' => '2031-03-10', 'type' => PartyLedgerEntry::TYPE_SALE,
+            'direction' => 'borc', 'amount' => 1200, 'description' => 'Süt']);
+        $this->assertStringContainsString('📒 Veresiye: 1.890 ₺ (Akkuş Fırın QA 690 · Veli QA 1.200)', RevenueQuickAnswer::answer('dünkü ciro'));
     }
 
     /** Akkuş 00:12 "bugünkü cirolar": gece 00–05 "bugün" = biten iş günü (eski yolla aynı); "dün" takvim günü kalır. */

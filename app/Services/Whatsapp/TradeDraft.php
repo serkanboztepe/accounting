@@ -773,9 +773,11 @@ class TradeDraft
     public static function daySummary(string $date): string
     {
         $isToday = $date === now(Reminder::TIMEZONE)->toDateString();
-        // Ciro = "dünkü ciro" raporuyla AYNI hesap (veresiye satış dahil — Akkuş 05.12: kart 87.955, ertesi gün rapor 92.256 diyordu).
+        // Ciro = "dünkü ciro" raporuyla AYNI hesap: peşin satış; veresiye ayrı parça (kullanıcı 18.12 — Akkuş 05.12'de toplam tutmuyordu,
+        // 17.12 "Onur Sünnetçi'yi ciroya ekleme").
         $day = Carbon::parse($date, Reminder::TIMEZONE);
-        $revenue = \App\Support\MonthlyResult::forRange($day, $day)['revenue'];
+        $credit = array_sum(\App\Support\RevenueQuickAnswer::partySales($date)['credit']);
+        $revenue = \App\Support\MonthlyResult::forRange($day, $day)['revenue'] - $credit;
         $purchases = TradeDesk::purchaseSummary($date, $date);
         $parts = ['ciro ' . Money::format($revenue)];
         if ($purchases['total'] > 0) {
@@ -783,6 +785,9 @@ class TradeDraft
         }
         if (\App\Support\Features::expenses() && ($exp = (float) Expense::whereDate('expense_date', $date)->sum('amount')) > 0) {
             $parts[] = 'gider ' . Money::format($exp);
+        }
+        if ($credit >= 0.01) {
+            $parts[] = 'veresiye ' . Money::format($credit);
         }
         $lines = ['📊 *' . ($isToday ? 'Bugün' : Carbon::parse($date)->locale('tr')->translatedFormat('j F')) . ':* ' . implode(' · ', $parts) . ' ₺'];
 
