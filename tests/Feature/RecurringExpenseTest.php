@@ -215,6 +215,23 @@ class RecurringExpenseTest extends TestCase
         $this->assertSame([69.2], Expense::where('description', 'like', 'Çobanlar%')->pluck('amount')->map(fn ($a) => (float) $a)->all(), 'yalnız yeni tutar yazılır');
     }
 
+    /** Değişiklik günün yazımından ÖNCE yapılırsa o gün boş kalmaz: yeni tutar eskisinin sıradaki yazımında (aynı gün 16:00) başlar. */
+    public function test_change_before_todays_run_starts_new_amount_today_at_old_time(): void
+    {
+        $this->travelTo($this->today()->setTime(15, 15)->setTimezone(config('app.timezone')));
+        $old = $this->bread(['event_date' => $this->today()->subDays(10)->toDateString(), 'event_time' => '16:00']);
+        $this->assertSame($this->today()->toDateString(), $old->next_fire_at->setTimezone('Europe/Istanbul')->toDateString(), 'eskisi bugün 16:00 yazacaktı');
+
+        $this->ai(['kind' => 'recurring_expense', 'amount' => 69.20, 'description' => 'Çobanlar ekmek', 'recurring_frequency' => 'daily']);
+        $this->assertStringContainsString('Yeni tutar ' . $this->today()->format('d.m.Y') . ' tarihinden', $this->send('ekmeği dört ekmek yap'));
+        $this->assertStringNotContainsString('Bugünkü yazıldı', $this->send('evet'), '16:00 gelmeden yazılmaz');
+
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake();
+        $this->runAt($this->today()->setTime(16, 1));
+        $this->assertSame([69.2], Expense::where('description', 'Çobanlar ekmek')->pluck('amount')->map(fn ($a) => (float) $a)->all(), 'bugün boş kalmaz, yeni tutarla');
+    }
+
     public function test_missing_frequency_is_asked_not_guessed(): void
     {
         $this->ai(['kind' => 'recurring_expense', 'amount' => 34.60, 'description' => 'Ekmek']);

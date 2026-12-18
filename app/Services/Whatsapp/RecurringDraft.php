@@ -64,6 +64,30 @@ final class RecurringDraft
         return $r->text . ' — ' . $r->scheduleText() . ' ' . Money::format((float) $r->amount) . ' ₺' . ($r->project ? ' (' . $r->project->name . ')' : '');
     }
 
+    /**
+     * Değişiklikte yeni tutar eskisinin SIRADAKİ yazımından başlar, saati de eskisinden (başlangıç / saat söylenmediyse): eskisi durup yenisi
+     * yarın başlarsa aradaki gün boş kalır (Oktay 18.12 15:15 değiştirdi → o günün 16:00 ekmeği yazılmadı).
+     */
+    private static function continuing(array $d): array
+    {
+        if (($d['kind'] ?? null) !== ExpenseExtractor::KIND_RECURRING_EXPENSE || ! empty($d['recurring_start'])
+            || trim((string) ($d['description'] ?? '')) === '') {
+            return $d;
+        }
+        $old = self::replaced(self::model($d, ''))->first();
+        if (! $old) {
+            return $d;
+        }
+        if (empty($d['recurring_time']) && $old->event_time) {
+            $d['recurring_time'] = substr((string) $old->event_time, 0, 5);
+        }
+        if ($old->next_fire_at) {
+            $d['recurring_start'] = $old->next_fire_at->copy()->setTimezone(Reminder::TIMEZONE)->toDateString();
+        }
+
+        return $d;
+    }
+
     /** Yeni kurulanla aynı adlı (büyük/küçük harf ve boşluk farkı sayılmaz), aynı yerdeki etkin düzenli giderler — değişiklikte durur. */
     private static function replaced(Reminder $draft)
     {
@@ -115,6 +139,7 @@ final class RecurringDraft
             return "🛑 *Bunları durdurayım mı?* (yazılmış eski giderler silinmez)\n"
                 . self::matches($d)->map(fn (Reminder $r) => '• ' . self::line($r))->implode("\n");
         }
+        $d = self::continuing($d);
         $draft = self::model($d, '');
         $category = self::categoryName($d);
         $old = self::replaced($draft);
@@ -142,6 +167,7 @@ final class RecurringDraft
 
             return ['🛑 Durdurdum: ' . $rows->pluck('text')->implode(', ') . '. Bundan sonra yazılmaz; eskileri yerinde.', null];
         }
+        $d = self::continuing($d);
         $r = self::model($d, $phone);
         $r->expense_category_id = self::categoryId($d);
         // Aynı adla açık düzenli gider varsa bu bir değişikliktir (Oktay 18.12 "dört ekmek olarak değiştir" → eskisi açık kaldı, ikisi yazılacaktı).
