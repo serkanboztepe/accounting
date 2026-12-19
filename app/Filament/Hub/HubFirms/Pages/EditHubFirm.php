@@ -99,7 +99,7 @@ class EditHubFirm extends EditRecord
                     ]),
                 TextInput::make('check_reminder_days')
                     ->label('Çek hatırlatması: vadeden kaç gün önce')
-                    ->helperText('Virgülle: 3,0 = 3 gün önce ve vade günü. Hatırlatmayı alacak numaralar "Numaralar"da işaretlenir.')
+                    ->helperText('Virgülle: 1,0 = bir gün önce ve vade günü (hafta sonu vadeli çek pazartesi sayılır). Hatırlatmayı alacak numaralar "Numaralar"da işaretlenir.')
                     ->regex('/^\s*\d+(\s*,\s*\d+)*\s*$/'),
             ])
             ->action(function (array $data) {

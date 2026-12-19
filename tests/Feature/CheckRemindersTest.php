@@ -32,9 +32,44 @@ class CheckRemindersTest extends TestCase
             'services.whatsapp.check_reminder_days' => [3, 0],
         ]);
         Http::fake(['api.twilio.com/*' => Http::response(['sid' => 'SM1'], 201), '*' => Http::response('', 200)]);
+        // Hafta içi sabit bir gün (pazartesi 10.03.2031): hafta sonu kuralı (vade cumartesi/pazar → pazartesi) testleri günden etkilemesin.
+        $this->at('2031-03-10');
         // Testte dev verisindeki gerçek çekler karışmasın.
         Check::query()->update(['status' => 'paid']);
         $this->party = Party::create(['name' => 'Deniz Beton Test']);
+    }
+
+    private function at(string $date): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse($date . ' 08:00', 'Europe/Istanbul')->setTimezone(config('app.timezone')));
+    }
+
+    /** Kullanıcı 19.12: hafta sonu vadeli çek ilk pazartesi ödenir — cuma "yarın" denmez, pazar "yarın (pazartesi)", pazartesi "bugün". */
+    public function test_weekend_due_check_is_reminded_for_monday(): void
+    {
+        config(['services.whatsapp.check_reminder_days' => [1, 0]]);
+        $this->check(5, 176000); // 15.03.2031 cumartesi
+
+        $this->at('2031-03-14'); // cuma
+        $this->artisan('checks:remind')->assertSuccessful();
+        $this->at('2031-03-15'); // cumartesi (vade günü)
+        $this->artisan('checks:remind')->assertSuccessful();
+        Http::assertSentCount(0);
+
+        $this->at('2031-03-16'); // pazar
+        $this->artisan('checks:remind')->assertSuccessful();
+        Http::assertSent(fn (ClientRequest $r) => json_decode($r['ContentVariables'], true)['1'] === 'yarın (17.03.2031)');
+        $this->assertStringContainsString('hafta sonu, ödeme pazartesi', \App\Models\WhatsappMessage::where('kind', 'check_reminder')->latest('id')->value('body'));
+
+        $this->at('2031-03-17'); // pazartesi
+        $this->artisan('checks:remind')->assertSuccessful();
+        Http::assertSent(fn (ClientRequest $r) => json_decode($r['ContentVariables'], true)['1'] === 'bugün');
+        Http::assertSentCount(2);
+
+        $this->assertStringNotContainsString('gecikmiş', CheckReminders::listText(), 'pazartesi ödeme günü — gecikmiş değil');
+        $this->assertStringContainsString('15.03 (ödeme 17.03 pazartesi)', CheckReminders::listText());
+        $this->assertTrue(CheckReminders::payDate(\Illuminate\Support\Carbon::parse('2031-03-16'))->isSameDay(\Illuminate\Support\Carbon::parse('2031-03-17')), 'pazar → pazartesi');
+        $this->assertTrue(CheckReminders::payDate(\Illuminate\Support\Carbon::parse('2031-03-14'))->isSameDay(\Illuminate\Support\Carbon::parse('2031-03-14')), 'hafta içi aynı gün');
     }
 
     private function check(int $daysFromToday, float $amount, string $status = 'issued', array $extra = []): Check
@@ -126,7 +161,7 @@ class CheckRemindersTest extends TestCase
 
     public function test_cekler_reply_lists_upcoming_and_overdue_checks(): void
     {
-        $this->check(-2, 3000);
+        $this->check(-3, 3000); // cuma vadeli — pazartesi gecikmiş (cumartesi vadeli olsaydı ödemesi bugün olurdu)
         $this->check(4, 45000);
         $this->check(30, 1);  // 14 günden sonra → listede yok
 

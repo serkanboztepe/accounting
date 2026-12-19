@@ -48,7 +48,7 @@ class HubFirm extends Model
         'legacy'              => null,
         'cari_lock'           => false,
         'cari_lock_minutes'   => 5,
-        'check_reminder_days' => [3, 0],
+        'check_reminder_days' => [1, 0], // kullanıcı 19.12: herkese bir gün önce + vade günü
         'project_label'       => null,  // "Proje" / "Şube" / serbest; boş = sektöre göre (Labels::project)
         'agreement_direction' => null,  // anlaşma yönü: purchase | sale | both; boş = both (FeatureSettings::AGREEMENT_*)
         'party_groups'        => null,  // kişi grupları: trade | personal; boş = trade (FeatureSettings::PARTY_GROUPS_*)

@@ -167,6 +167,8 @@ class WhatsappCheckSettleTest extends TestCase
 
     public function test_morning_check_reminder_is_noted_for_the_assistant(): void
     {
+        // Hafta içi bir gün: hafta sonu vadeli çek pazartesi hatırlatılır (19.12) — test haftanın gününden etkilenmesin.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2031-03-12 08:00', 'Europe/Istanbul')->setTimezone(config('app.timezone')));
         [, $check] = $this->closedWithCheck('Sabah Ali', 'portfolio', 20000);
         config(['services.whatsapp.reminder_phones' => ['905556660009'], 'services.whatsapp.check_reminder_content_sid' => 'HXcheck',
             'services.twilio.sid' => 'ACtest', 'services.twilio.token' => 'tok', 'services.whatsapp.from' => '+14786665916',

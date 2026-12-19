@@ -44,7 +44,7 @@ class SendCheckReminders extends Command
 
         $today = CheckReminders::today();
 
-        foreach (config('services.whatsapp.check_reminder_days', [3, 0]) as $offset) {
+        foreach (config('services.whatsapp.check_reminder_days', [1, 0]) as $offset) {
             $due = $today->copy()->addDays($offset);
             $checks = CheckReminders::dueOn($due);
 
@@ -54,7 +54,7 @@ class SendCheckReminders extends Command
 
             // Şablon: "📅 Çek hatırlatması: {{1}} vadesi gelen {{2}} çekin var, toplam {{3}} TL. …"
             $vars = [
-                '1' => $offset === 0 ? 'bugün' : $due->format('d.m.Y') . ' tarihinde',
+                '1' => match ($offset) { 0 => 'bugün', 1 => 'yarın (' . $due->format('d.m.Y') . ')', default => $due->format('d.m.Y') . ' tarihinde' },
                 '2' => (string) $checks->count(),
                 '3' => Money::format($checks->sum('amount')),
             ];
@@ -76,7 +76,8 @@ class SendCheckReminders extends Command
             // (müşteriye giden metin değişmez). "tahsil ettim / ödendi" cevabı bu çeklerle eşleşir (WhatsappWebhookController::matchOpenCheck).
             $note = '[Çek hatırlatması gönderildi — ' . $vars['1'] . '] ' . $checks->map(fn ($c) => (CheckReminders::isReceived($c) ? '📥 ' : '📤 ')
                 . ($c->party?->name ?? 'Kişi yok') . ' ' . Money::format((float) $c->amount) . ' ₺'
-                . (CheckReminders::isReceived($c) ? ' (tahsil edilecek)' : ' (ödenecek)'))->implode(' · ');
+                . (CheckReminders::isReceived($c) ? ' (tahsil edilecek)' : ' (ödenecek)')
+                . ($c->due_date->isWeekend() ? ' — vade ' . $c->due_date->format('d.m') . ' hafta sonu, ödeme pazartesi' : ''))->implode(' · ');
             foreach ($phones as $phone) {
                 $ok = $sender->sendTemplate($phone, $contentSid, $vars, 'cek_hatirlatma');
                 $this->line('  → ' . $phone . ($ok ? ' ✓' : ' ✗ (log)'));

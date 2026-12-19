@@ -58,10 +58,23 @@ class CheckReminders
             ->sortBy(fn (Check $c) => abs($c->due_date->diffInDays($today, false)))->first();
     }
 
-    /** @return Collection<int, Check> */
+    /**
+     * Ödeme günü: vade hafta sonuna düşerse ilk pazartesi (kullanıcı 19.12 — Türkiye'de çek cumartesi/pazar vadeliyse ödemesi
+     * pazartesi yapılır; Alim Tok çeki 19.12 cumartesi → 21.12 pazartesi).
+     */
+    public static function payDate(CarbonInterface $due): CarbonInterface
+    {
+        $d = $due->copy()->startOfDay();
+
+        return $d->isWeekend() ? $d->next(CarbonInterface::MONDAY) : $d;
+    }
+
+    /** Ödeme günü bu tarih olan çekler (pazartesi: cumartesi ve pazar vadeliler dahil; hafta sonu günü boş). @return Collection<int, Check> */
     public static function dueOn(CarbonInterface $date): Collection
     {
-        return self::upcoming()->whereDate('due_date', $date->toDateString())->get();
+        return self::upcoming()->whereDate('due_date', '>=', $date->copy()->subDays(2)->toDateString())
+            ->whereDate('due_date', '<=', $date->toDateString())->get()
+            ->filter(fn (Check $c) => self::payDate($c->due_date)->isSameDay($date))->values();
     }
 
     /** "çekler" cevabı: gecikmiş + önümüzdeki $days gün; verdiklerin ve aldıkların ayrı; en fazla $limit satır. */
@@ -79,11 +92,12 @@ class CheckReminders
         }
 
         $line = function (Check $c) use ($today) {
-            $late = $c->due_date->lt($today) ? ' ⚠️ gecikmiş' : '';
+            $late = self::payDate($c->due_date)->lt($today) ? ' ⚠️ gecikmiş' : '';
+            $moved = $c->due_date->isWeekend() ? ' (ödeme ' . self::payDate($c->due_date)->format('d.m') . ' pazartesi)' : '';
             $who = $c->party?->name ?? 'Kişi yok';
             $no = $c->check_number ? " (No {$c->check_number})" : '';
 
-            return "• {$c->due_date->format('d.m')} — {$who} — " . Money::format($c->amount) . " ₺{$no}{$late}";
+            return "• {$c->due_date->format('d.m')}{$moved} — {$who} — " . Money::format($c->amount) . " ₺{$no}{$late}";
         };
         [$received, $given] = $checks->partition(fn (Check $c) => self::isReceived($c));
         $sections = [];
