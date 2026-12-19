@@ -163,11 +163,16 @@ class CheckEndorsementTest extends TestCase
         $this->assertSame(['open', 'given', 'closed', 'all'], array_keys($page->instance()->getTabs()));
         $page->assertTableBulkActionHidden('endorseSelected')->assertTableActionHidden('endorse', $given);
 
-        $this->setUp();
+        // İlk alınan çek: iki sekme birlikte gelir; ciro aynı sayfada yapılınca liste ve sekmeler yenilemeden doğru (kullanıcı 19.12:
+        // "ciro et dedim hemen yansımadı, sayfayı yenileyince oldu" — sekmeler istek başında önbelleğe alınıyordu).
+        $c = Check::create(['party_id' => $this->ozkan->id, 'amount' => 5000, 'due_date' => '2026-12-20', 'status' => 'portfolio']);
         $page = Livewire::test(ListChecks::class);
-        $this->assertContains('in_hand', array_keys($page->instance()->getTabs()));
-        $this->assertNotContains('endorsed', array_keys($page->instance()->getTabs()), 'henüz ciro yok');
-        $page->assertTableBulkActionVisible('endorseSelected');
+        $this->assertSame(['open', 'in_hand', 'given', 'endorsed', 'closed', 'all'], array_keys($page->instance()->getTabs()));
+        $page->assertTableBulkActionVisible('endorseSelected')
+            ->callTableAction('endorse', $c, ['party_id' => $this->teknolift->id, 'date' => '2026-12-19'])
+            ->assertCanNotSeeTableRecords([$c])
+            ->assertSee('Ciro ettiklerim')
+            ->set('activeTab', 'endorsed')->assertCanSeeTableRecords([$c]);
     }
 
     /** WhatsApp: "Özkan'ın çeklerini Teknolift'e verdim" → ciro kartı, onayla yazılır; "geri al" (silme) çeki ele döndürür. */

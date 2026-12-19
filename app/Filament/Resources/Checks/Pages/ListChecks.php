@@ -37,9 +37,11 @@ class ListChecks extends ListRecords
             ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('status', $statuses))
             ->badge(fn () => \App\Models\Check::whereIn('status', $statuses)->count() ?: null);
 
-        // Elde ya da ciro edilmiş çek yoksa (Muhasebe: hep kendi verdiği çekler) o sekmeler görünmez — kafa karıştırıyordu (kullanıcı 19.12).
-        $inHand = \App\Support\CheckEndorsement::anyInHand();
-        $endorsed = \App\Models\Check::where('status', \App\Support\CheckEndorsement::STATUS)->exists();
+        // Hiç alınmış çek yoksa (Muhasebe: hep kendi verdiği çekler) "Elimdeki" / "Ciro ettiklerim" görünmez — kafa karıştırıyordu (kullanıcı 19.12).
+        // İkisi birlikte açılır/kapanır: ciro ya da geri alma sekme listesini değiştirmesin (Filament sekmeleri istek başında önbelleğe alır →
+        // ilk cirodan sonra "Ciro ettiklerim" sayfa yenilenene dek çıkmıyordu, kullanıcı 19.12).
+        $received = \App\Models\Check::whereIn('status', \App\Models\Check::RECEIVED_STATUSES)->exists();
+        $inHand = $endorsed = $received;
 
         return array_filter([
             'open' => $tab('Bekleyen', ['issued', 'portfolio']),
