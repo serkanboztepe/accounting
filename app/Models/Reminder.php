@@ -187,6 +187,18 @@ class Reminder extends Model
     public function markDone(): void
     {
         $this->done_at = now();
+        // "Her gün" hatırlatması = iş bitene kadar dürt (kullanıcı 19.12, Ferhat "sondaj kamyonu muayene" panelden her gün kuruldu, iki kez
+        // "bitti" dendi, 9 gün daha geldi): bitti → tamamen durur, sorulmaz. Haftalık/aylık/yıllık (kredi, maaş) yalnız bu sefer kapanır.
+        // Düzenli gider (tutarlı) bu yoldan durmaz — onun durdurması ayrı (RecurringDraft).
+        if ($this->stopsWhenDone()) {
+            $this->pending_on = null;
+            $this->acknowledged_at = now();
+            $this->status = 'done';
+            $this->next_fire_at = null;
+            $this->save();
+
+            return;
+        }
         if ($this->repeat && ! $this->pending_on) {
             $this->pending_on = null;
             $this->acknowledge(); // kaydeder
@@ -200,6 +212,24 @@ class Reminder extends Model
             $this->next_fire_at = null;
         }
         $this->save();
+    }
+
+    /** "Bitti" bu hatırlatmayı tamamen kapatır mı: her gün tekrarlanan iş (tutarsız) evet; haftalık/aylık/yıllık hayır. */
+    public function stopsWhenDone(): bool
+    {
+        return $this->repeat === 'daily' && ! $this->isExpense();
+    }
+
+    /** "Bitti" cevabındaki satır: "Sondaj kamyonu muayene (durdurdum)" / "QNB kredi ödemesi (bu ayki — sonraki 5 Ocak)". */
+    public function doneLabel(): string
+    {
+        if ($this->stopsWhenDone() || ! $this->repeat) {
+            return $this->text . ($this->repeat ? ' (hatırlatmayı durdurdum)' : '');
+        }
+        $period = match ($this->repeat) { 'weekly' => 'bu haftaki', 'monthly' => 'bu ayki', 'yearly' => 'bu yılki', default => 'bu seferki' };
+        $next = $this->event_date ? Carbon::parse($this->event_date->toDateString())->locale('tr')->translatedFormat('j F') : null;
+
+        return $this->text . ' (' . $period . ($next ? ' — sonraki ' . $next : '') . ')';
     }
 
     /** "Sil / geri al / gerek yok": hatırlatma tamamen kapanır (kayıt silinmez, iptal). */

@@ -200,6 +200,30 @@ class DailyAgendaTest extends TestCase
         $this->assertSame('active', $r->fresh()->status);
     }
 
+    /** Kullanıcı 19.12 (Ferhat sondaj kamyonu, panelden "her gün"): her gün tekrarlanan iş "bitti" → tamamen durur; aylık yalnız bu ay. */
+    public function test_daily_reminder_stops_when_done_monthly_only_this_month(): void
+    {
+        $this->at('2026-12-18 10:01');
+        $truck = Reminder::create(['phone' => '905558880077', 'text' => 'SONDAJ KAMYONU MUAYENE BİTİYOR', 'event_date' => '2026-12-18',
+            'event_time' => '10:00', 'is_alarm' => true, 'repeat' => 'daily', 'status' => 'active']);
+        $truck->scheduleNext(now()->subMinute());
+        $truck->save();
+        $qnb = $this->tracked(['description' => 'QNB kredi ödemesi', 'event_date' => '2027-01-05', 'repeat' => 'monthly']);
+        $bread = Reminder::create(['phone' => '905558880077', 'text' => 'Çobanlar ekmek', 'amount' => 69.20, 'event_date' => '2026-12-19',
+            'event_time' => '16:00', 'is_alarm' => true, 'repeat' => 'daily', 'status' => 'active']);
+
+        $tb = new AgentToolbox(self::PHONE, 'ikisi de bitti');
+        $tb->run('reminder_done', ['reminder_ids' => [$truck->id, $qnb->id], 'action' => 'done']);
+        $this->assertSame('done', $truck->fresh()->status);
+        $this->assertNull($truck->fresh()->next_fire_at, 'bir daha gelmez');
+        $this->assertSame('active', $qnb->fresh()->status, 'aylık sürer');
+        $this->assertSame('2027-02-05', $qnb->fresh()->event_date->toDateString());
+        $this->assertStringContainsString('SONDAJ KAMYONU MUAYENE BİTİYOR (hatırlatmayı durdurdum)', $tb->outcome['confirmed']);
+        $this->assertStringContainsString('QNB kredi ödemesi (bu ayki — sonraki 5 Şubat)', $tb->outcome['confirmed']);
+
+        $this->assertFalse($bread->stopsWhenDone(), 'düzenli gider "bitti" ile durmaz');
+    }
+
     public function test_agent_sees_open_and_pending_items_with_ids(): void
     {
         $r = $this->tracked(['description' => 'Ruhsat dosyası', 'event_date' => '2026-11-12']);

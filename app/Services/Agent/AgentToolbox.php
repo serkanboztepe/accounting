@@ -639,8 +639,9 @@ final class AgentToolbox
             $action === 'done' ? $r->markDone() : $r->cancelByUser();
         }
         $this->markAnswered($in);
-        $names = $rows->pluck('text')->implode(', ');
-        $this->outcome['confirmed'] = $action === 'done' ? '👍 Bitti olarak işaretledim: ' . $names : '🗑️ Sildim: ' . $names;
+        $this->outcome['confirmed'] = $action === 'done'
+            ? '👍 Bitti olarak işaretledim: ' . $rows->map(fn (\App\Models\Reminder $r) => $r->fresh()->doneLabel())->implode(', ')
+            : '🗑️ Sildim: ' . $rows->pluck('text')->implode(', ');
 
         return ['yapıldı' => true, 'müşteriye_giden' => $this->outcome['confirmed'], 'not' => 'Sistem bu metni gönderdi. Ekleyecek önemli bir şey yoksa bir şey yazma.'];
     }

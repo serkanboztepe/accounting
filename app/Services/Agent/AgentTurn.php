@@ -78,6 +78,9 @@ class AgentTurn
             );
             self::addCost($result['cost']);
             $handover = $toolbox->outcome['handover'];
+            if (($toolbox->outcome['confirmed'] ?? $toolbox->outcome['question'] ?? $toolbox->outcome['card'] ?? null) === null) {
+                $toolbox->outcome['recent_saved'] = self::recentSaved($phone);
+            }
             $replies = $handover !== null ? [] : self::replies($result['text'], $toolbox->outcome);
             if ($toolbox->outcome['card'] !== null && $toolbox->outcome['proposal_id'] !== null
                 && $toolbox->outcome['question'] === null && $toolbox->outcome['confirmed'] === null) {
@@ -125,7 +128,10 @@ class AgentTurn
             // Bu turda kayıt olmadı: "kaydettim" denemez (kod kilidi; talimata bırakılmaz). "Zaten kaydedildi" gibi geçmişi anlatan cümle serbest.
             if (empty($outcome['remembered']) && preg_match('/(?<!\p{L})(kaydettim|kaydedildi|yazdım|sildim|düzelttim|işledim|ekledim)(?!\p{L})|✅/ui', $agentText)
                 && ! preg_match('/zaten|daha önce|dün|geçen/ui', $agentText)) {
-                return [self::NOT_SAVED];
+                // Az önce kayıt onaylandıysa fazladan "evet" — "henüz kaydetmedim" müşteriyi şaşırtır (Ferhat 04.12, 15.12: bir "evet" daha yazdı).
+                return [($outcome['recent_saved'] ?? null) !== null
+                    ? trim('Bekleyen kayıt yok; son kaydın kaydedildi ✅ ' . $outcome['recent_saved'])
+                    : self::NOT_SAVED];
             }
 
             return [$agentText !== '' ? $agentText : self::SORRY];
@@ -138,6 +144,24 @@ class AgentTurn
         $parts = array_values(array_filter([$safe ? $agentText : null, $fixed]));
 
         return [implode("\n\n", $parts)];
+    }
+
+    /** Açık kart yokken son 10 dakikada onaylanan kaydın kısa adı ("Ödeme — FARUK TURAN *20.000,00 ₺*"); yoksa null. */
+    public static function recentSaved(string $phone): ?string
+    {
+        if (AgentProposal::open($phone) !== null) {
+            return null;
+        }
+        $last = \App\Models\WhatsappPendingExpense::where('phone', $phone)
+            ->whereIn('status', [\App\Models\WhatsappPendingExpense::AGENT_CONFIRMED, 'confirmed'])
+            ->where('updated_at', '>=', now()->subMinutes(10))->latest('updated_at')->first();
+        if (! $last) {
+            return null;
+        }
+        $line = trim((string) strtok(preg_replace('/^[\s📝🧾👷🤝⏰🔁•]+/u', '', (string) $last->summary) ?? '', "\n"));
+        $line = trim(explode(' · ', $line)[0]);
+
+        return $line !== '' ? '(' . mb_substr($line, 0, 90) . ')' : '';
     }
 
     /** Rutin tur medium; açık kart varken itiraz/düzeltme, uzun ya da ekli mesaj high. "evet" gibi kısa onay low. */

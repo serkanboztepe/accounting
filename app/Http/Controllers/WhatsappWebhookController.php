@@ -1017,7 +1017,7 @@ class WhatsappWebhookController extends Controller
                     $other->markSeen();
                 }
 
-                return $this->twiml('👍 Bitti olarak işaretledim: ' . $latest->text);
+                return $this->twiml('👍 Bitti olarak işaretledim: ' . $latest->fresh()->doneLabel());
             }
             $lines = $seen->map(function (Reminder $r) {
                 $r->markSeen();

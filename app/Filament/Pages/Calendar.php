@@ -160,7 +160,7 @@ class Calendar extends Page
             });
     }
 
-    /** Takip edilen işi "bitti" işaretle (WhatsApp'taki "bitti" ile aynı: tekrarlıda yalnız bu sefer). */
+    /** Takip edilen işi "bitti" işaretle (WhatsApp'taki "bitti" ile aynı: her gün tekrarlanan durur, haftalık/aylık yalnız bu sefer). */
     public function doneReminderAction(): Action
     {
         return Action::make('doneReminder')

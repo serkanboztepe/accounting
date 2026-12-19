@@ -267,6 +267,25 @@ class AgentTurnTest extends TestCase
         $this->assertStringContainsString('eşleştiremedim', (string) $this->lastOut(), 'tutmayan toplam yine işaretlenir');
     }
 
+    /** Ferhat 15.12: iki maaş kaydı onaylandı, bir "Evet" daha → "Bunu henüz kaydetmedim" gitti, tekrar "Evet" yazdı. Az önce kayıt varsa söylenir. */
+    public function test_extra_yes_right_after_a_save_says_it_was_saved(): void
+    {
+        \App\Models\WhatsappPendingExpense::create(['phone' => self::PHONE, 'status' => \App\Models\WhatsappPendingExpense::AGENT_CONFIRMED, 'extracted' => [],
+            'summary' => "👷 *FARUK TURAN* — 20.000,00 ₺ ödeme · Aralık maaşı\n📒 FARUK TURAN: borcun 20.000,00 ₺ → *hesap kapalı*\nKaydedeyim mi? *evet* / *iptal*"]);
+        $this->model($this->say('✅ Kaydedildi.'));
+        $this->send('Evet');
+        $out = (string) $this->lastOut();
+        $this->assertStringContainsString('Bekleyen kayıt yok; son kaydın kaydedildi', $out);
+        $this->assertStringContainsString('FARUK TURAN', $out);
+        $this->assertStringNotContainsString('henüz kaydetmedim', $out);
+
+        // 10 dakikadan eski kayıt: kilit eskisi gibi.
+        $this->travel(11)->minutes();
+        $this->model($this->say('✅ Kaydedildi.'));
+        $this->send('Evet');
+        $this->assertSame(AgentTurn::NOT_SAVED, $this->lastOut());
+    }
+
     public function test_text_without_a_card_cannot_claim_a_save(): void
     {
         $none = ['card' => null, 'proposal_id' => null, 'confirmed' => null, 'question' => null, 'cancelled' => false, 'notes' => []];
