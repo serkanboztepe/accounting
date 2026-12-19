@@ -440,6 +440,14 @@ final class AgentProposal
             return ['Ödendi bilgisi müşteriden gelmedi (paid_assumed). Kart çıkarmadan sor: ödendi mi, ödendiyse ne kadarı? '
                 . 'Cevaba göre paid_assumed olmadan yeniden öner.'];
         }
+        // Genel emniyet (kullanıcı 19.12): türü / kategoriyi / kişiyi / ödendiyi / tutarı müşteriden ya da belgeden almadıysa kart çıkmaz, sorulur
+        // (Muhasebe 18.12: dekontta "SGK" yazıyordu, önceki "yapı denetim gideri" sorusu kategori yapıldı).
+        $labels = ['kind' => 'kaydın türü', 'category' => 'ne gideri olduğu (kategori)', 'party' => 'kişi', 'paid' => 'ödendi bilgisi', 'amount' => 'tutar'];
+        $assumed = array_values(array_intersect(array_keys($labels), array_map('strval', (array) ($entry['assumed'] ?? []))));
+        if ($assumed !== []) {
+            return ['Şunlar müşteriden ya da belgeden gelmedi (assumed): ' . implode(', ', array_map(fn ($k) => $labels[$k], $assumed))
+                . '. Kart çıkarmadan sor (belge başka bir şey söylüyorsa çelişkiyi numaralı seçenekle sor). Cevaba göre assumed olmadan yeniden öner.'];
+        }
         // Ajan karşı tarafı müşteriden almadığını işaretledi: kart çıkmaz, sorulur (Tok 17.12: "Özkan Varlı'nın işinde 315.000 kazanç" → alıcı Özkan yazıldı).
         if (! empty($entry['party_assumed'])) {
             return ['Karşı taraf müşteriden gelmedi (party_assumed). Kart çıkarmadan sor: kime sattı / kimden aldı, kimin hesabına yazılsın? '

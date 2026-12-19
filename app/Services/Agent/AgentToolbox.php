@@ -180,6 +180,8 @@ final class AgentToolbox
                 'description' => ['type' => ['string', 'null'], 'description' => 'Kısa açıklama (ne için / ne alındı); yoksa null'],
                 'paid' => ['type' => ['boolean', 'null'], 'description' => 'sale/purchase/expense: parası ödendi mi. sale/purchase için zorunlu — bilmiyorsan sor'],
                 'paid_assumed' => ['type' => ['boolean', 'null'], 'description' => 'true: müşteri BU kayıt için ödendiğini söylemedi; paid ya da agreement_payments başka kayıttan, alışkanlıktan ya da belirsiz bir cevaptan çıkarıldı. Sistem kart çıkarmaz, sormanı ister'],
+                'assumed' => ['type' => ['array', 'null'], 'items' => ['type' => 'string', 'enum' => ['kind', 'category', 'party', 'paid', 'amount']],
+                    'description' => 'Müşterinin BU kayıt için söylediğinden ya da belgeden DEĞİL; önceki konuşmadan, başka bir sorudan, benzer kayıttan, alışkanlıktan ya da tahminle çıkardığın alanlar: kind = kaydın türü (gider/alış/ödeme…), category = gider kategorisi / ne gideri olduğu, party = kişi, paid = ödendi bilgisi, amount = tutar. Sistem kart çıkarmaz, sormanı ister'],
                 'party_assumed' => ['type' => ['boolean', 'null'], 'description' => 'true: müşteri bu kişinin satışın/alışın karşı tarafı (malı alan / satan, parayı veren / alan) olduğunu söylemedi; kişiyi "X\'in işinde / şantiyesinde / evinde" gibi bir sözden, önceki kayıttan ya da tahminle çıkardın. Sistem kart çıkarmaz, sormanı ister'],
                 'payment_type' => ['type' => ['string', 'null'], 'enum' => [...OperationAdapter::PAYMENT_TYPES, null], 'description' => 'Söylendiyse: cash, eft, bank_transfer, check…'],
                 'purpose' => ['type' => ['string', 'null'], 'enum' => [...OperationAdapter::PURPOSES, null],

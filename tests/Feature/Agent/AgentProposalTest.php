@@ -250,6 +250,20 @@ class AgentProposalTest extends TestCase
         $this->assertNull(Party::where('name', 'Gürbüz')->first(), 'yeni kişi öneride açılmaz');
     }
 
+    /** Genel emniyet (19.12, Muhasebe 18.12 SGK dekontu "yapı denetim" yazıldı): müşteriden/belgeden gelmeyen tür/kategori/kişi/ödendi/tutar kartı durdurur. */
+    public function test_assumed_fields_are_asked_not_carded(): void
+    {
+        $rows = \App\Models\Expense::count();
+        $p = $this->propose($this->rec(['kind' => 'expense', 'amount' => 74808.01, 'description' => 'Yapı denetim gideri', 'paid' => true, 'no_project' => true, 'assumed' => ['category']]));
+        $this->assertFalse($p['ok']);
+        $this->assertStringContainsString('ne gideri olduğu', $p['issues'][0]);
+        $this->assertStringContainsString('sor', $p['issues'][0]);
+        $this->assertSame($rows, \App\Models\Expense::count(), 'yazmadı');
+
+        $p = $this->propose($this->rec(['kind' => 'expense', 'amount' => 74808.01, 'description' => 'SGK prim', 'paid' => true, 'no_project' => true, 'assumed' => ['date', 'description']]));
+        $this->assertTrue($p['ok'], 'tarih / açıklama tahmini kartı durdurmaz');
+    }
+
     /** Tok 17.12: "Özkan Varlı'nın işinde 315.000 kazanç" → alıcı Özkan yazıldı. Karşı taraf müşteriden gelmediyse (party_assumed) kart çıkmaz, sorulur. */
     public function test_assumed_party_is_asked_not_carded(): void
     {
