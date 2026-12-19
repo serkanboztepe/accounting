@@ -41,6 +41,7 @@ final class EndorseActions
     public static function bulk(): BulkAction
     {
         return BulkAction::make('endorseSelected')->label('Seçilenleri ciro et')->icon(Heroicon::OutlinedArrowUturnRight)->color('info')
+            ->visible(fn () => CheckEndorsement::anyInHand())
             ->modalHeading('Seçilen çekleri ciro et')
             ->modalSubmitActionLabel('Ciro et')
             ->fillForm(fn (Collection $records) => ['check_ids' => $records->filter(fn (Check $c) => CheckEndorsement::canEndorse($c))->pluck('id')->all(),

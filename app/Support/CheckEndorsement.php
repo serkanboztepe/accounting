@@ -28,6 +28,12 @@ final class CheckEndorsement
         return $check->status === 'portfolio';
     }
 
+    /** Firmada elde duran (alınmış, ciro edilebilir) çek var mı — yoksa panelde ciro düğmesi ve "Elimdeki" sekmesi görünmez. */
+    public static function anyInHand(): bool
+    {
+        return Check::where('status', 'portfolio')->exists();
+    }
+
     /** Ödeme satırının açıklaması: "Çek ciro — ÖZKAN VARLI çeki no 0018407 · vade 30.04.2027". */
     public static function description(Check $check, ?string $note = null): string
     {

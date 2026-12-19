@@ -152,6 +152,24 @@ class CheckEndorsementTest extends TestCase
         $this->assertStringContainsString('zaten Ciro Testi Özkan', $html, 'çeki verene geri veriliyorsa uyarı');
     }
 
+    /** Muhasebe (19.12): yalnız kendi verdiği çekler var → "Elimdeki", "Ciro ettiklerim" sekmeleri ve "Seçilenleri ciro et" görünmez. */
+    public function test_firm_without_received_checks_sees_no_endorse_controls(): void
+    {
+        $this->actingAs(User::factory()->create());
+        Check::whereIn('status', ['portfolio', 'endorsed'])->delete();
+        $given = Check::create(['party_id' => $this->teknolift->id, 'amount' => 1000, 'due_date' => '2027-01-15', 'status' => 'issued']);
+
+        $page = Livewire::test(ListChecks::class);
+        $this->assertSame(['open', 'given', 'closed', 'all'], array_keys($page->instance()->getTabs()));
+        $page->assertTableBulkActionHidden('endorseSelected')->assertTableActionHidden('endorse', $given);
+
+        $this->setUp();
+        $page = Livewire::test(ListChecks::class);
+        $this->assertContains('in_hand', array_keys($page->instance()->getTabs()));
+        $this->assertNotContains('endorsed', array_keys($page->instance()->getTabs()), 'henüz ciro yok');
+        $page->assertTableBulkActionVisible('endorseSelected');
+    }
+
     /** WhatsApp: "Özkan'ın çeklerini Teknolift'e verdim" → ciro kartı, onayla yazılır; "geri al" (silme) çeki ele döndürür. */
     public function test_agent_check_endorse_card_and_commit(): void
     {

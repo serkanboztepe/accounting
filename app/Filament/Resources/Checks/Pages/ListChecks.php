@@ -37,13 +37,17 @@ class ListChecks extends ListRecords
             ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('status', $statuses))
             ->badge(fn () => \App\Models\Check::whereIn('status', $statuses)->count() ?: null);
 
-        return [
+        // Elde ya da ciro edilmiş çek yoksa (Muhasebe: hep kendi verdiği çekler) o sekmeler görünmez — kafa karıştırıyordu (kullanıcı 19.12).
+        $inHand = \App\Support\CheckEndorsement::anyInHand();
+        $endorsed = \App\Models\Check::where('status', \App\Support\CheckEndorsement::STATUS)->exists();
+
+        return array_filter([
             'open' => $tab('Bekleyen', ['issued', 'portfolio']),
-            'in_hand' => $tab('Elimdeki', ['portfolio']),
+            'in_hand' => $inHand ? $tab('Elimdeki', ['portfolio']) : null,
             'given' => $tab('Verdiklerim', ['issued']),
-            'endorsed' => $tab('Ciro ettiklerim', [\App\Support\CheckEndorsement::STATUS]),
+            'endorsed' => $endorsed ? $tab('Ciro ettiklerim', [\App\Support\CheckEndorsement::STATUS]) : null,
             'closed' => $tab('Kapananlar', ['paid', 'collected', 'bounced', 'cancelled']),
             'all' => Tab::make('Hepsi'),
-        ];
+        ]);
     }
 }
