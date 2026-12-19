@@ -33,7 +33,12 @@ class CheckForm
 
     public static function directionOf(?string $status): string
     {
-        return in_array($status, ['portfolio', 'collected'], true) ? 'received' : 'given';
+        return in_array($status, Check::RECEIVED_STATUSES, true) ? 'received' : 'given';
+    }
+
+    public static function endorsed(?Check $record): bool
+    {
+        return $record?->status === \App\Support\CheckEndorsement::STATUS;
     }
 
     public static function configure(Schema $schema): Schema
@@ -48,11 +53,17 @@ class CheckForm
                         ->live()
                         ->dehydrated(false)
                         ->afterStateHydrated(fn (Select $component, ?Check $record) => $component->state(self::directionOf($record?->status)))
-                        ->afterStateUpdated(fn (Set $set, ?string $state) => $set('status', $state === 'received' ? 'portfolio' : 'issued')),
+                        ->afterStateUpdated(fn (Set $set, ?string $state) => $set('status', $state === 'received' ? 'portfolio' : 'issued'))
+                        ->disabled(fn (?Check $record) => self::endorsed($record)),
+                    // Ciro edilmiş çekin durumu, tutarı ve kişisi buradan değişmez (ödeme satırı ona bağlı): listede "Ciroyu geri al" (19.12).
                     Select::make('status')
                         ->label('Durum')
-                        ->options(fn (Get $get) => self::STATES[$get('direction') ?: 'given'])
+                        ->options(fn (Get $get, ?Check $record) => self::STATES[$get('direction') ?: 'given']
+                            + ($record?->status === \App\Support\CheckEndorsement::STATUS ? [\App\Support\CheckEndorsement::STATUS => 'Ciro edildi'] : []))
                         ->default('issued')
+                        ->disabled(fn (?Check $record) => self::endorsed($record))
+                        ->helperText(fn (?Check $record) => self::endorsed($record)
+                            ? 'Ciro edildi ' . \App\Support\CheckEndorsement::target($record) . '. Değiştirmek için listede "Ciroyu geri al".' : null)
                         ->required(),
                     Select::make('party_id')
                         ->label('Kişi / Firma')
@@ -60,6 +71,7 @@ class CheckForm
                         ->searchable()
                         ->preload()
                         ->live()
+                        ->disabled(fn (?Check $record) => self::endorsed($record))
                         ->helperText('Boş bırakılırsa çek yalnız çek olarak kaydedilir, kimsenin hesabına işlenmez.'),
                     // Çek cariye işlenir (23.10 tasarım hatası düzeltmesi; kullanıcı 26.10: seçenek YOK): cari seçiliyse yeni çekte ve
                     // düzenlemede her zaman — verilen = ödeme, alınan = tahsilat satırı, çek bağlı (CheckLedger::apply). Carisiz = hatırlatma.
@@ -76,7 +88,7 @@ class CheckForm
                     DatePicker::make('due_date')
                         ->label('Vade')
                         ->required(),
-                    MoneyInput::make('amount')->live(onBlur: true),
+                    MoneyInput::make('amount')->live(onBlur: true)->disabled(fn (?Check $record) => self::endorsed($record)),
                     // Carinin anlaşması varsa: bu çek hangi anlaşma için (26.10) — cari satırına yazılır (CheckLedger::applyAgreement).
                     \App\Support\Forms\AgreementPaymentChoice::field(
                         fn (Get $get) => blank($get('party_id')) || filled($get('contract_payment_id')) ? null : \App\Models\Party::find($get('party_id')),

@@ -154,10 +154,17 @@ final class Report
     {
         $checks = \App\Models\Check::with('party')->whereIn('status', ['issued', 'portfolio'])->orderBy('due_date')->limit(60)->get();
 
-        return ['bekleyen_çek' => $checks->count(), 'liste' => $checks->map(fn ($c) => array_filter([
+        $endorsed = \App\Models\Check::with(['party', 'endorsedEntry.party'])->where('status', \App\Support\CheckEndorsement::STATUS)
+            ->whereDate('due_date', '>=', now()->subDays(30))->orderBy('due_date')->limit(30)->get();
+
+        return ['bekleyen_çek' => $checks->count(), 'elimdeki_toplam' => round((float) $checks->where('status', 'portfolio')->sum('amount'), 2),
+            'ciro_edilenler (elde DEĞİL, toplama girmez)' => $endorsed->map(fn ($c) => array_filter(['id' => $c->id, 'kimden' => $c->party?->name,
+                'kime' => $c->endorsedEntry?->party?->name, 'vade' => $c->due_date?->toDateString(), 'tutar' => round((float) $c->amount, 2), 'no' => $c->check_number],
+                fn ($v) => $v !== null))->all() ?: null,
+            'liste' => $checks->map(fn ($c) => array_filter([
             'id' => $c->id, 'kişi' => $c->party?->name, 'yön' => $c->status === 'issued' ? 'biz verdik (ödenecek)' : 'biz aldık (tahsil edilecek)',
             'vade' => $c->due_date?->toDateString(), 'tutar' => round((float) $c->amount, 2), 'no' => $c->check_number,
-        ], fn ($v) => $v !== null))->all(), 'not' => 'İşaretlemek için propose → type check_cleared, check_ids. Bakiye değişmez.'];
+        ], fn ($v) => $v !== null))->all(), 'not' => 'Ödendi/tahsil edildi: propose → check_cleared (bakiye değişmez). Elindeki (biz aldık) çeki başkasına verdiyse: propose → check_endorse.'];
     }
 
     private static function balances(bool $receivable): array

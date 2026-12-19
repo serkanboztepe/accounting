@@ -234,18 +234,19 @@ final class AgentToolbox
                                     'description' => 'record = yeni kayıt (entry) · delete = kayıt sil (refs) · edit = kaydı düzelt (ref + entry: doğru hâlinin TAMAMI) · '
                                         . 'target_balance = "X kaldı / X borcum var": kayıtla karşılaştır (party_id, side, amount, reason) · '
                                         . 'check_cleared = bekleyen çek ödendi / tahsil edildi (check_ids; yeni para kaydı yazılmaz) · '
+                                        . 'check_endorse = elindeki ALINMIŞ çeki başkasına verdi / ciro etti (check_ids + party_id = çeki alan kişi, date söylendiyse; yeni çek açılmaz, alan kişiye ödeme yazılır) · '
                                         . 'return = iade: sattığımız mal geri geldi / aldığımız mal geri verildi (party, text, side, quantity, amount, money_back)'],
                                 'entry' => $entry,
                                 'refs' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'delete: silinecek kayıtların ref\'leri (ör. "ledger:12")'],
                                 'ref' => ['type' => ['string', 'null'], 'description' => 'edit: düzeltilecek kaydın ref\'i'],
-                                'party_id' => ['type' => ['integer', 'null'], 'description' => 'target_balance: kişi'],
+                                'party_id' => ['type' => ['integer', 'null'], 'description' => 'target_balance: kişi · check_endorse: çeki verdiği (alan) kişi'],
                                 'side' => ['type' => ['string', 'null'], 'enum' => ['we_owe', 'they_owe', 'closed', 'sale', 'purchase', null],
                                     'description' => 'target_balance: we_owe / they_owe / closed (müşterinin söylediği durum) · return: sale = bizim sattığımız geri geldi, purchase = bizim aldığımız geri gitti'],
                                 'amount' => ['type' => ['number', 'null'], 'description' => 'target_balance: söylenen kalan tutar · return: iade tutarı (yalnız söylendiyse)'],
-                                'check_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'check_cleared: çek id\'leri (party_overview → açık_çekler ya da report open_checks)'],
+                                'check_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'check_cleared / check_endorse: çek id\'leri (party_overview → açık_çekler ya da report open_checks)'],
                                 'party' => ['type' => ['string', 'null'], 'description' => 'return: kime satılmıştı / kimden alınmıştı (kayıtlı ad)'],
                                 'text' => ['type' => ['string', 'null'], 'description' => 'return: mal adı ya da açıklamadaki kelime ("yem", "süt")'],
-                                'date' => ['type' => ['string', 'null'], 'description' => 'return: asıl satış/alış tarihi söylendiyse YYYY-MM-DD'],
+                                'date' => ['type' => ['string', 'null'], 'description' => 'return: asıl satış/alış tarihi söylendiyse YYYY-MM-DD · check_endorse: çeki verdiği gün (söylendiyse; vade DEĞİL)'],
                                 'quantity' => ['type' => ['number', 'null'], 'description' => 'return: geri gelen/giden miktar; söylenmediyse null (tamamı)'],
                                 'money_back' => ['type' => ['boolean', 'null'], 'description' => 'return: true = parası da geri verildi/alındı'],
                                 'reason' => ['type' => ['string', 'null'], 'enum' => ['payment', 'old_debt', null],

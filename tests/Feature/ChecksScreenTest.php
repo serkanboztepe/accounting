@@ -43,7 +43,7 @@ class ChecksScreenTest extends TestCase
 
     /**
      * Kullanıcı 26.10 (Muhasebe: 21 bekleyen + 16 ödenmiş çek, "açınca hepsi geliyor"): sayfa açılınca yalnız bekleyenler,
-     * vadeye göre; ödenmişler "Durum" süzgeciyle. Eski hata: süzgeç sorgusu `$q` adlıydı → hiçbir süzgeç uygulanmıyordu.
+     * vadeye göre; ödenmişler "Kapananlar" sekmesinde (19.12'ye dek "Durum" süzgeci). Eski hata: süzgeç sorgusu `$q` adlıydı → hiçbir süzgeç uygulanmıyordu.
      */
     public function test_list_opens_with_open_checks_by_due_date_and_paid_only_via_filter(): void
     {
@@ -58,15 +58,18 @@ class ChecksScreenTest extends TestCase
             ->searchTable('Liste Süzgeç')
             ->assertCanSeeTableRecords([$sooner, $received, $later], inOrder: true)
             ->assertCanNotSeeTableRecords([$paid])
-            ->filterTable('state', 'done')
+            // 19.12: Durum / Yön süzgeçleri sekme oldu.
+            ->set('activeTab', 'closed')
             ->assertCanSeeTableRecords([$paid])
             ->assertCanNotSeeTableRecords([$sooner, $later, $received])
-            ->filterTable('state', 'all')
+            ->set('activeTab', 'all')
             ->assertCanSeeTableRecords([$paid, $sooner, $later, $received])
-            ->filterTable('state', 'open')
-            ->filterTable('dir', 'received')
+            ->set('activeTab', 'in_hand')
             ->assertCanSeeTableRecords([$received])
-            ->assertCanNotSeeTableRecords([$sooner, $later]);
+            ->assertCanNotSeeTableRecords([$sooner, $later, $paid])
+            ->set('activeTab', 'given')
+            ->assertCanSeeTableRecords([$sooner, $later])
+            ->assertCanNotSeeTableRecords([$received, $paid]);
     }
 
     public function test_received_check_opens_as_received(): void

@@ -11,7 +11,10 @@ class Check extends Model
     use Concerns\LogsActivity;
 
     public const STATUS_LABELS = ['portfolio' => 'Portföyde', 'issued' => 'Verildi', 'collected' => 'Tahsil edildi', 'paid' => 'Ödendi',
-        'cancelled' => 'İptal', 'bounced' => 'Karşılıksız'];
+        'cancelled' => 'İptal', 'bounced' => 'Karşılıksız', 'endorsed' => 'Ciro edildi'];
+
+    /** Bizim aldığımız çeklerin durumları (elde, tahsil edildi, başkasına ciro edildi). */
+    public const RECEIVED_STATUSES = ['portfolio', 'collected', 'endorsed'];
 
     public function activityAction(): string
     {
@@ -50,6 +53,7 @@ class Check extends Model
         'contract_payment_id',
         'party_ledger_entry_id',
         'bounce_entry_id',
+        'endorsed_entry_id',
         'check_number',
         'bank_name',
         'issue_date',
@@ -79,6 +83,12 @@ class Check extends Model
     public function contractPayment(): BelongsTo
     {
         return $this->belongsTo(ContractPayment::class);
+    }
+
+    /** Ciro: çeki verdiğimiz kişiye yazılan ödeme satırı (CheckEndorsement). */
+    public function endorsedEntry(): BelongsTo
+    {
+        return $this->belongsTo(PartyLedgerEntry::class, 'endorsed_entry_id');
     }
 
     /** Çekle yapılan tahsilat satırı (kaynak). */

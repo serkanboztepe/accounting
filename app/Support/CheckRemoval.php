@@ -20,17 +20,24 @@ final class CheckRemoval
         $who = $check->party?->name ?? 'Kişisiz';
         $amount = Money::format((float) $check->amount) . ' ₺';
 
+        $endorsed = $check->endorsedEntry
+            ? ' Ciro ödemesi de (' . ($check->endorsedEntry->party?->name ?? '?') . ', ' . $amount . ') geri alınır.' : '';
+
         return match (true) {
             (bool) $check->contractPayment => "{$who} · {$amount} çek ve bağlı SÖZLEŞME ÖDEMESİ silinecek; sözleşmenin kalan ödemesi artar.",
             (bool) $check->ledgerEntry => "{$who} · {$amount} çek ve bağlı " . ($check->ledgerEntry->type === PartyLedgerEntry::TYPE_COLLECTION ? 'tahsilat' : 'ödeme')
                 . " kaydı geri alınacak; {$who} bakiyesi çek hiç yokmuş gibi olur.",
             default => "{$who} · {$amount} çek silinecek.",
-        };
+        } . $endorsed;
     }
 
     public static function remove(Check $check): void
     {
         DB::transaction(function () use ($check) {
+            if ($check->endorsed_entry_id) {
+                \App\Support\CheckEndorsement::undo($check); // ciro edilmiş çek silinirken karşı taraftaki ödeme de gider
+                $check->refresh();
+            }
             if ($check->bounce_entry_id) {
                 PartyLedgerEntry::whereKey($check->bounce_entry_id)->delete();
             }

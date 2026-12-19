@@ -33,7 +33,7 @@ use RuntimeException;
  */
 final class AgentProposal
 {
-    public const OP_TYPES = ['record', 'delete', 'edit', 'target_balance', 'check_cleared', 'return'];
+    public const OP_TYPES = ['record', 'delete', 'edit', 'target_balance', 'check_cleared', 'check_endorse', 'return'];
 
     /** Gösterilmiş kartın aynısı yeniden önerilirse diriltilebileceği süre (yarım kayıt hatırlatma penceresiyle aynı). */
     private const REVIVE_HOURS = 23;
@@ -387,6 +387,7 @@ final class AgentProposal
                 'edit' => self::applyEdit($s, $phone, $op, $sourceText),
                 'target_balance' => self::applyTarget($s, $phone, $op, $sourceText),
                 'check_cleared' => self::applyCheckCleared($s, $phone, (array) ($op['check_ids'] ?? []), $sourceText),
+                'check_endorse' => self::applyCheckEndorse($s, $op),
                 'return' => self::applyReturn($s, $phone, $op, $sourceText),
                 default => ['type şunlardan biri olmalı: ' . implode(', ', self::OP_TYPES) . '.'],
             };
@@ -642,6 +643,61 @@ final class AgentProposal
         }
         $s['texts'][] = trim($done['text']);
         $s['raw_lines'][count($s['lines']) - 1] = true;
+
+        return [];
+    }
+
+    /**
+     * Çek ciro (kullanıcı 19.12, Ferhat 14.11 "bu çekleri Muhammet Nalbant'a verdim"): elimizdeki alınmış çek(ler) başkasına verildi.
+     * Yeni çek AÇILMAZ; alan kişiye her çek için ödeme yazılır, çek "ciro edildi" olur (CheckEndorsement — panelle aynı yol).
+     *
+     * @return list<string>
+     */
+    private static function applyCheckEndorse(array &$s, array $op): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) ($op['check_ids'] ?? [])))));
+        if ($ids === []) {
+            return ['check_ids boş — elindeki çekleri report kind=open_checks (yön "biz aldık") ya da çeki verenin party_overview → açık_çekler ile bul. '
+                . 'Hangi çek olduğu belli değilse müşteriye numaralı sor (no · vade · tutar).'];
+        }
+        $partyId = (int) ($op['party_id'] ?? 0);
+        $party = $partyId ? Party::find($partyId) : null;
+        if (! $party) {
+            return ['party_id: çeki kime verdiğini (kayıtlı kişi) ver. Kişi kayıtlı değilse önce sor ya da record ile yeni kişi açan bir işlemle birlikte öner.'];
+        }
+        $checks = \App\Models\Check::with('party')->whereKey($ids)->orderBy('due_date')->get();
+        $notInHand = $checks->reject(fn ($c) => \App\Support\CheckEndorsement::canEndorse($c));
+        if ($checks->count() !== count($ids) || $notInHand->isNotEmpty()) {
+            return ['Bu çeklerden bazıları elde değil (yok, tahsil edilmiş, ciro edilmiş ya da bizim verdiğimiz çek): '
+                . implode(', ', [...array_diff($ids, $checks->pluck('id')->all()), ...$notInHand->pluck('id')->all()])
+                . '. Yalnız alınmış, elde duran çekler ciro edilir; kendi yazdığı çekse bu bir ödemedir (record payment + checks).'];
+        }
+        $date = is_string($op['date'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $op['date']) ? $op['date'] : null;
+        self::touch($s, (int) $party->id);
+        try {
+            $entries = \App\Support\CheckEndorsement::endorse($checks, $party, $date);
+        } catch (\InvalidArgumentException $e) {
+            return [$e->getMessage()];
+        }
+        $lines = $checks->map(fn ($c) => '• ' . trim(($c->party?->name ? $c->party->name . ' çeki ' : 'Çek ') . ($c->check_number ? $c->check_number . ' ' : ''))
+            . ' · vade ' . $c->due_date?->format('d.m.Y') . ' · ' . Money::format((float) $c->amount) . ' ₺');
+        $head = '🔁 Çek ciro — ' . $party->name . ' *' . Money::format((float) $checks->sum('amount')) . ' ₺*'
+            . ($checks->count() > 1 ? ' (' . $checks->count() . ' çek)' : '')
+            . ($date && $date !== now('Europe/Istanbul')->toDateString() ? ' · ' . \Illuminate\Support\Carbon::parse($date)->format('d.m.Y') : '');
+        $s['raw_lines'][count($s['lines'])] = true;
+        $s['lines'][] = $head . "\n" . $lines->implode("\n");
+        foreach ($entries as $entry) {
+            $s['created'][] = ['ledger', (int) $entry->id];
+            $s['created_lines'][] = RecordRefs::line($entry);
+        }
+        $s['committed_party_ids'][] = (int) $party->id;
+        $s['amounts'][] = (float) $checks->sum('amount');
+        foreach ($checks as $c) {
+            $s['old_amounts'][] = (float) $c->amount;
+        }
+        if ($checks->contains(fn ($c) => (int) $c->party_id === (int) $party->id)) {
+            $s['warnings'][] = 'Çeki bize veren kişiye geri veriliyor (' . $party->name . ') — müşteri bunu söylediyse sorun yok, söylemediyse sor.';
+        }
 
         return [];
     }

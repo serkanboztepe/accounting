@@ -10,7 +10,6 @@ use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
-use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -30,38 +29,25 @@ class ChecksTable
                 TextColumn::make('direction')->label('Yön')->badge()
                     ->state(fn (Check $r) => CheckForm::directionOf($r->status) === 'received' ? 'Aldığım' : 'Verdiğim')
                     ->color(fn (string $state) => $state === 'Aldığım' ? 'success' : 'warning'),
-                TextColumn::make('party.name')->label('Kişi / Firma')->placeholder('—')->searchable()->sortable(),
+                TextColumn::make('party.name')->label('Kişi / Firma')->placeholder('—')->searchable()->sortable()
+                    ->description(fn (Check $r) => $r->status === \App\Support\CheckEndorsement::STATUS ? \App\Support\CheckEndorsement::target($r) : null),
                 TextColumn::make('purpose')->label('Ne için')->wrap()->placeholder('—')
                     ->state(fn (Check $r) => self::purposeOf($r)),
-                TextColumn::make('amount')->label('Tutar')->money('TRY')->sortable(),
+                TextColumn::make('amount')->label('Tutar')->money('TRY')->sortable()
+                    ->summarize(\Filament\Tables\Columns\Summarizers\Sum::make()->label('Toplam')->money('TRY')),
                 TextColumn::make('due_date')->label('Vade')->date('d.m.Y')->sortable()
                     ->description(fn (Check $r) => self::daysLeft($r)),
                 TextColumn::make('status')->label('Durum')->badge()
                     ->formatStateUsing(fn (string $state) => self::statusLabel($state))
                     ->color(fn (string $state) => match ($state) {
-                        'paid', 'collected' => 'success', 'bounced' => 'danger', 'cancelled' => 'gray', default => 'warning'}),
+                        'paid', 'collected' => 'success', 'bounced' => 'danger', 'cancelled' => 'gray', 'endorsed' => 'info', default => 'warning'}),
                 TextColumn::make('check_number')->label('Çek No')->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('bank_name')->label('Banka')->toggleable(isToggledHiddenByDefault: true),
             ])
+            // Durum / yön süzgeçleri 19.12'de liste üstü sekmelere taşındı (ListChecks::getTabs: Bekleyen · Elimdeki · Verdiklerim · Ciro ettiklerim · Kapananlar).
             // Süzgeç sorgusunun parametresi `$query` OLMALI (Filament adla verir): eskiden `$q` yazılıydı → dört süzgeç de boş sorguya
             // uygulanıyor, liste hiç süzülmüyordu (kullanıcı 26.10: Muhasebe'de ödenmiş 16 çek de geliyordu).
             ->filters([
-                SelectFilter::make('state')->label('Durum')
-                    ->options(['open' => 'Bekleyen (verildi / alındı)', 'done' => 'Ödenen / tahsil edilen', 'all' => 'Hepsi'])
-                    ->default('open')
-                    ->selectablePlaceholder(false)
-                    ->query(fn (Builder $query, array $data) => match ($data['value'] ?? 'open') {
-                        'done' => $query->whereIn('status', ['paid', 'collected']),
-                        'all' => $query,
-                        default => $query->whereIn('status', ['issued', 'portfolio']),
-                    }),
-                SelectFilter::make('dir')->label('Yön')
-                    ->options(['given' => 'Verdiğim', 'received' => 'Aldığım'])
-                    ->query(fn (Builder $query, array $data) => match ($data['value'] ?? null) {
-                        'received' => $query->whereIn('status', ['portfolio', 'collected']),
-                        'given' => $query->whereNotIn('status', ['portfolio', 'collected']),
-                        default => $query,
-                    }),
                 Filter::make('upcoming')->label('Vadesi 7 gün içinde')
                     ->query(fn (Builder $query) => $query->whereIn('status', ['issued', 'portfolio'])
                         ->whereBetween('due_date', [Carbon::today(), Carbon::today()->addDays(7)])),
@@ -80,6 +66,8 @@ class ChecksTable
                         self::settle($r);
                         Notification::make()->success()->title('Çek işaretlendi')->send();
                     }),
+                \App\Filament\Resources\Checks\EndorseActions::single(),
+                \App\Filament\Resources\Checks\EndorseActions::undo(),
                 EditAction::make(),
                 Action::make('remove')->label('Çeki sil')->icon(Heroicon::OutlinedTrash)->color('danger')
                     ->requiresConfirmation()
@@ -89,7 +77,8 @@ class ChecksTable
                         \App\Support\CheckRemoval::remove($r);
                         Notification::make()->success()->title('Çek silindi')->send();
                     }),
-            ]);
+            ])
+            ->toolbarActions([\App\Filament\Resources\Checks\EndorseActions::bulk()]);
     }
 
     /** Ödendi / tahsil edildi. Sözleşmeye bağlı çekte durum sözleşme ödemesinden gelir → önce o, çek senkron olur. */
@@ -116,7 +105,7 @@ class ChecksTable
     public static function statusLabel(string $state): string
     {
         return CheckForm::STATES[CheckForm::directionOf($state)][$state]
-            ?? ['bounced' => 'Karşılıksız (eski kayıt)', 'cancelled' => 'İptal (eski kayıt)'][$state] ?? $state;
+            ?? ['endorsed' => 'Ciro edildi', 'bounced' => 'Karşılıksız (eski kayıt)', 'cancelled' => 'İptal (eski kayıt)'][$state] ?? $state;
     }
 
     public static function daysLeft(Check $r): ?string

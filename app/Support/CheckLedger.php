@@ -25,7 +25,7 @@ final class CheckLedger
 
     public static function typeFor(Check $check): string
     {
-        return in_array($check->status, ['portfolio', 'collected'], true)
+        return in_array($check->status, Check::RECEIVED_STATUSES, true)
             ? PartyLedgerEntry::TYPE_COLLECTION
             : PartyLedgerEntry::TYPE_PAYMENT;
     }

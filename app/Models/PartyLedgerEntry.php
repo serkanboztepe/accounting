@@ -127,6 +127,7 @@ class PartyLedgerEntry extends Model
             }
         });
         static::deleting(function (self $entry): void {
+            \App\Support\CheckEndorsement::released($entry); // ciro ödemesi silindi → çek yeniden elde
             \App\Models\ActivityLog::deleteQuery(Check::where('party_ledger_entry_id', $entry->id), 'Bağlı ödeme/tahsilat silindiği için');
         });
     }
