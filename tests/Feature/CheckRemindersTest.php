@@ -59,7 +59,7 @@ class CheckRemindersTest extends TestCase
         $this->at('2031-03-16'); // pazar
         $this->artisan('checks:remind')->assertSuccessful();
         Http::assertSent(fn (ClientRequest $r) => json_decode($r['ContentVariables'], true)['1'] === 'yarın (17.03.2031)');
-        $this->assertStringContainsString('hafta sonu, ödeme pazartesi', \App\Models\WhatsappMessage::where('kind', 'check_reminder')->latest('id')->value('body'));
+        $this->assertStringContainsString('hafta sonu, ödeme 17.03', \App\Models\WhatsappMessage::where('kind', 'check_reminder')->latest('id')->value('body'));
 
         $this->at('2031-03-17'); // pazartesi
         $this->artisan('checks:remind')->assertSuccessful();
@@ -70,6 +70,38 @@ class CheckRemindersTest extends TestCase
         $this->assertStringContainsString('15.03 (ödeme 17.03 pazartesi)', CheckReminders::listText());
         $this->assertTrue(CheckReminders::payDate(\Illuminate\Support\Carbon::parse('2031-03-16'))->isSameDay(\Illuminate\Support\Carbon::parse('2031-03-17')), 'pazar → pazartesi');
         $this->assertTrue(CheckReminders::payDate(\Illuminate\Support\Carbon::parse('2031-03-14'))->isSameDay(\Illuminate\Support\Carbon::parse('2031-03-14')), 'hafta içi aynı gün');
+    }
+
+    /** Kullanıcı onayı 19.12: 2027 tatilleri — bayram ve sabit günler sonraki ilk iş gününe kayar, arife kaymaz. */
+    public function test_holidays_move_pay_date_to_next_working_day(): void
+    {
+        $pay = fn (string $d) => CheckReminders::payDate(\Illuminate\Support\Carbon::parse($d))->toDateString();
+        foreach ([
+            '2027-01-01' => '2027-01-04', '2027-01-03' => '2027-01-04',
+            '2027-03-08' => '2027-03-08', '2027-03-09' => '2027-03-12', '2027-03-11' => '2027-03-12',
+            '2027-04-23' => '2027-04-26', '2027-05-01' => '2027-05-03',
+            '2027-05-15' => '2027-05-20', '2027-05-16' => '2027-05-20', '2027-05-19' => '2027-05-20',
+            '2027-07-15' => '2027-07-16', '2027-08-28' => '2027-08-31', '2027-08-30' => '2027-08-31',
+            '2027-10-28' => '2027-10-28', '2027-10-29' => '2027-11-01', '2027-10-31' => '2027-11-01',
+            '2027-06-09' => '2027-06-09',
+        ] as $due => $expected) {
+            $this->assertSame($expected, $pay($due), $due);
+        }
+
+        // Kurban: 15–19 Mayıs vadeliler 19 Mayıs "yarın", 20 Mayıs "bugün"; bayram içinde hatırlatma yok.
+        config(['services.whatsapp.check_reminder_days' => [1, 0]]);
+        Check::create(['party_id' => $this->party->id, 'due_date' => '2027-05-17', 'amount' => 50000, 'status' => 'issued', 'check_number' => 'K1']);
+        $this->at('2027-05-14');
+        $this->artisan('checks:remind')->assertSuccessful();
+        Http::assertSentCount(0);
+        $this->at('2027-05-19');
+        $this->artisan('checks:remind')->assertSuccessful();
+        Http::assertSent(fn (ClientRequest $r) => json_decode($r['ContentVariables'], true)['1'] === 'yarın (20.05.2027)');
+        $this->assertStringContainsString('vade 17.05 resmi tatil, ödeme 20.05', \App\Models\WhatsappMessage::where('kind', 'check_reminder')->latest('id')->value('body'));
+        $this->at('2027-05-20');
+        $this->artisan('checks:remind')->assertSuccessful();
+        Http::assertSentCount(2);
+        $this->assertStringContainsString('17.05 (ödeme 20.05 perşembe)', CheckReminders::listText());
     }
 
     private function check(int $daysFromToday, float $amount, string $status = 'issued', array $extra = []): Check

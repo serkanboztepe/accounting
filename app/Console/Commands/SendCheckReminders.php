@@ -77,7 +77,8 @@ class SendCheckReminders extends Command
             $note = '[Çek hatırlatması gönderildi — ' . $vars['1'] . '] ' . $checks->map(fn ($c) => (CheckReminders::isReceived($c) ? '📥 ' : '📤 ')
                 . ($c->party?->name ?? 'Kişi yok') . ' ' . Money::format((float) $c->amount) . ' ₺'
                 . (CheckReminders::isReceived($c) ? ' (tahsil edilecek)' : ' (ödenecek)')
-                . ($c->due_date->isWeekend() ? ' — vade ' . $c->due_date->format('d.m') . ' hafta sonu, ödeme pazartesi' : ''))->implode(' · ');
+                . (CheckReminders::payDate($c->due_date)->isSameDay($c->due_date) ? ''
+                    : ' — vade ' . $c->due_date->format('d.m') . ' ' . ($c->due_date->isWeekend() ? 'hafta sonu' : 'resmi tatil') . ', ödeme ' . $due->format('d.m')))->implode(' · ');
             foreach ($phones as $phone) {
                 $ok = $sender->sendTemplate($phone, $contentSid, $vars, 'cek_hatirlatma');
                 $this->line('  → ' . $phone . ($ok ? ' ✓' : ' ✗ (log)'));

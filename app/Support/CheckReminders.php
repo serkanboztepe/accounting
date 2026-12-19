@@ -59,20 +59,29 @@ class CheckReminders
     }
 
     /**
-     * Ödeme günü: vade hafta sonuna düşerse ilk pazartesi (kullanıcı 19.12 — Türkiye'de çek cumartesi/pazar vadeliyse ödemesi
-     * pazartesi yapılır; Alim Tok çeki 19.12 cumartesi → 21.12 pazartesi).
+     * Ödeme günü: vade hafta sonuna ya da resmi tatile düşerse sonraki ilk iş günü (kullanıcı 19.12 — Alim Tok çeki 19.12 cumartesi →
+     * 21.12 pazartesi; Kurban 2027'de 15–19 Mayıs vadeliler 20 Mayıs). Tatiller config/holidays.php; arife tatil sayılmaz.
      */
     public static function payDate(CarbonInterface $due): CarbonInterface
     {
         $d = $due->copy()->startOfDay();
+        for ($i = 0; $i < 15 && ($d->isWeekend() || self::isHoliday($d)); $i++) {
+            $d = $d->addDay();
+        }
 
-        return $d->isWeekend() ? $d->next(CarbonInterface::MONDAY) : $d;
+        return $d;
     }
 
-    /** Ödeme günü bu tarih olan çekler (pazartesi: cumartesi ve pazar vadeliler dahil; hafta sonu günü boş). @return Collection<int, Check> */
+    public static function isHoliday(CarbonInterface $day): bool
+    {
+        return in_array($day->format('m-d'), (array) config('holidays.fixed', []), true)
+            || in_array($day->toDateString(), (array) (config('holidays.religious')[(int) $day->year] ?? []), true);
+    }
+
+    /** Ödeme günü bu tarih olan çekler (pazartesi: hafta sonu vadeliler, bayram sonrası ilk gün: bayram vadeliler dahil; tatil günü boş). @return Collection<int, Check> */
     public static function dueOn(CarbonInterface $date): Collection
     {
-        return self::upcoming()->whereDate('due_date', '>=', $date->copy()->subDays(2)->toDateString())
+        return self::upcoming()->whereDate('due_date', '>=', $date->copy()->subDays(10)->toDateString())
             ->whereDate('due_date', '<=', $date->toDateString())->get()
             ->filter(fn (Check $c) => self::payDate($c->due_date)->isSameDay($date))->values();
     }
@@ -93,7 +102,8 @@ class CheckReminders
 
         $line = function (Check $c) use ($today) {
             $late = self::payDate($c->due_date)->lt($today) ? ' ⚠️ gecikmiş' : '';
-            $moved = $c->due_date->isWeekend() ? ' (ödeme ' . self::payDate($c->due_date)->format('d.m') . ' pazartesi)' : '';
+            $pay = self::payDate($c->due_date);
+            $moved = $pay->isSameDay($c->due_date) ? '' : ' (ödeme ' . $pay->format('d.m') . ' ' . mb_strtolower($pay->copy()->locale('tr')->translatedFormat('l'), 'UTF-8') . ')';
             $who = $c->party?->name ?? 'Kişi yok';
             $no = $c->check_number ? " (No {$c->check_number})" : '';
 
