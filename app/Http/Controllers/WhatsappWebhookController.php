@@ -230,7 +230,8 @@ class WhatsappWebhookController extends Controller
 
             $incoming?->update(['kind' => $this->inboundKind]);
             // Sırada fotoğraf varken açık kartın altına (21.10: kullanıcı diğer fotoğrafları bekledi, sıranın cevabını beklediğini anlamadı).
-            if ($this->replies !== [] && ($waiting = collect($this->photoQueue($phone))->filter(fn ($i) => empty($i['_text']))->count()) > 0
+            // Ajan fotoğraf turunda değil: birlikte gelen sayfalar o turda okunur, "sırada" demek yanlış (21.12 Muhasebe 2 PDF).
+            if ($this->replies !== [] && ! $this->agentPhotoTurn && ($waiting = collect($this->photoQueue($phone))->filter(fn ($i) => empty($i['_text']))->count()) > 0
                 && WhatsappPendingExpense::where('phone', $phone)->where('status', 'awaiting_confirmation')->exists()) {
                 $last = array_key_last($this->replies);
                 $line = "\n📷 Sırada {$waiting} fotoğraf var — bunu bitirince geçeceğim.";
@@ -851,6 +852,8 @@ class WhatsappWebhookController extends Controller
             if ($numMedia > 0) {
                 // Ajan belgeyi okurken gelen sayfalar kilidi beklemesin, sıraya girsin: birlikte gönderilenler tek turda okunur.
                 $this->agentPhotoTurn = true;
+                // "Aldım" işareti meşgul işaretinden ÖNCE (21.12 Muhasebe: 2 PDF aynı anda → ikincisi arada kalıp ayrıca "bunu da aldım" aldı).
+                Cache::put(Tenancy::key('wa-photo-ack:' . Phone::normalize($phone)), true, now()->addMinutes(3));
                 Cache::put($this->photoBusyKey($phone), true, now()->addMinutes(3));
             }
             $this->agentWork = $work; // Twilio'ya boş cevap; ajan istek kapandıktan sonra çalışır, cevabı API ile gider (runAgentAfterResponse)
@@ -859,10 +862,7 @@ class WhatsappWebhookController extends Controller
             $this->replies = [];
             if ($numMedia > 0) {
                 // Fotoğraf/belge okuması 7-12 sn sürer: müşteri beklediğini bilsin, aynı fişi yeniden göndermesin (Ferhat 20.12).
-                // Birlikte gelen sayfalara ayrıca "bunu da aldım" gitmez (wa-photo-ack).
-                Cache::put(Tenancy::key('wa-photo-ack:' . Phone::normalize($phone)), true, now()->addMinutes(3));
-                $this->logMessage($phone, 'out', self::PHOTO_ACK, false);
-
+                // Birlikte gelen sayfalara ayrıca "bunu da aldım" gitmez (wa-photo-ack, yukarıda). Konuşma kaydına istek sonunda bir kez yazılır.
                 return $this->twiml(self::PHOTO_ACK);
             }
 

@@ -577,6 +577,27 @@ class AgentTurnTest extends TestCase
         $this->assertFalse(Cache::has('wa-photo-ack:' . Phone::normalize(self::PHONE)), 'okuma bitince işaret kalktı');
     }
 
+    /** 21.12 Muhasebe: 2 PDF birlikte → tek "Aldım, bakıyorum…"; eski "sırada X fotoğraf var" satırı eklenmez; kayıtta bir kez. */
+    public function test_photo_ack_is_single_without_queue_line(): void
+    {
+        \App\Http\Controllers\WhatsappWebhookController::$agentPageWait = 0;
+        $old = \App\Models\WhatsappPendingExpense::create(['phone' => self::PHONE, 'status' => 'awaiting_confirmation', 'summary' => 'eski taslak', 'extracted' => ['kind' => 'expense']]);
+        \App\Models\WhatsappPendingExpense::whereKey($old->id)->update(['updated_at' => now()->subHours(3)]);
+        Cache::put('wa-photo-queue:' . Phone::normalize(self::PHONE), [['_queued_at' => microtime(true), '_separate' => 1, 'From' => self::PHONE,
+            'Body' => '', 'NumMedia' => 1, 'MessageSid' => 'SMq9', 'MediaUrl0' => 'https://media.test/9', 'MediaContentType0' => 'image/jpeg']], now()->addHour());
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(fn (Request $r) => str_contains($r->url(), 'api.anthropic.com') ? Http::response($this->say('Gördüm.'), 200)
+            : (str_contains($r->url(), 'media.test') ? Http::response('jpeg', 200, ['Content-Type' => 'image/jpeg']) : Http::response(['sid' => 'SMx'], 201)));
+
+        $twiml = html_entity_decode($this->post('/whatsapp/webhook', ['From' => self::PHONE, 'Body' => '', 'NumMedia' => 1, 'MessageSid' => 'SMack2',
+            'MediaUrl0' => 'https://media.test/1', 'MediaContentType0' => 'image/jpeg'])->assertOk()->getContent());
+
+        $this->assertStringContainsString('Aldım, bakıyorum', $twiml);
+        $this->assertStringNotContainsString('Sırada', $twiml);
+        $this->assertSame(1, WhatsappMessage::where('phone', Phone::normalize(self::PHONE))->where('direction', 'out')
+            ->where('body', \App\Http\Controllers\WhatsappWebhookController::PHOTO_ACK)->count());
+    }
+
     /** Maaş kartında (👷) ajan kartı görüp düzeltebilsin diye tur erken bitmez (335 kartın 9'unda yeniden önerdi, çoğu maaş). */
     public function test_salary_card_still_gets_the_agents_review_round(): void
     {
