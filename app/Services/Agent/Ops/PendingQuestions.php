@@ -60,12 +60,14 @@ final class PendingQuestions
             array_pop($list);
             $merged = array_values(array_unique([...$last['numbers'], ...$numbers], SORT_REGULAR));
             $list[] = ['question' => $question, 'at' => now()->getTimestamp(), 'answered' => false,
+                'customer_amount' => ! empty($last['customer_amount']) || $numbers !== [],
                 'numbers' => $merged !== [] ? $merged : self::amounts($question)] + $last;
             Cache::put(self::key($phone), $list, now()->addHours(self::HOURS));
 
             return;
         }
         $list[] = ['id' => substr(sha1($question . microtime()), 0, 8), 'question' => $question, 'source' => mb_substr($source, 0, 300),
+            'customer_amount' => $numbers !== [],
             'numbers' => $numbers !== [] ? $numbers : self::amounts($question), 'at' => now()->getTimestamp()];
         Cache::put(self::key($phone), array_slice($list, -self::MAX), now()->addHours(self::HOURS));
     }
@@ -114,6 +116,15 @@ final class PendingQuestions
         if ((int) $m[1] >= 1 && preg_match_all('/^\*\d+\*/mu', $last['question']) >= (int) $m[1]) {
             self::markAnswered($phone, [$last['id']]);
         }
+    }
+
+    /**
+     * Yarım kalan kaydın sorusu mu: seçenekli ("*1* … *2* …" — hangi proje, nasıl yazayım) ya da müşteri tutar vermişti ("90 bine sattım"
+     * → "kime?"). "Tamam" bunları kapatmaz (21.12): kayıt sessizce kaybolurdu. Bilgi sorusu ("Ne kadar tahsil ettin?") kapanabilir.
+     */
+    public static function isHalfRecord(array $q): bool
+    {
+        return ! empty($q['customer_amount']) || preg_match('/^\*\d+\*/mu', (string) ($q['question'] ?? '')) === 1;
     }
 
     /** Ajan işaretledi ya da numaralı cevap geldi: soru cevaplandı, yeniden sorulmaz ve ajana bekleyen diye gösterilmez. @param list<string> $ids */

@@ -19,7 +19,7 @@ use App\Tenancy\Tenancy;
 final class AgentToolbox
 {
     /** @var array{card: ?string, proposal_id: ?int, confirmed: ?string, question: ?string, cancelled: bool, notes: list<string>, handover: ?string, media: ?array{0:string,1:string}} */
-    public array $outcome = ['card' => null, 'proposal_id' => null, 'confirmed' => null, 'question' => null, 'cancelled' => false, 'notes' => [], 'handover' => null, 'media' => null];
+    public array $outcome = ['card' => null, 'proposal_id' => null, 'confirmed' => null, 'question' => null, 'cancelled' => false, 'notes' => [], 'handover' => null, 'media' => null, 'closed' => null];
 
     /** Bu turda araçlardan okunan ve müşterinin yazdığı rakamlar — ajanın kendi cümlesindeki tutar bunlardan biri olmalı (04.12). @var list<float> */
     private array $seenNumbers = [];
@@ -289,6 +289,22 @@ final class AgentToolbox
                 ],
             ],
             [
+                'name' => 'close_topic',
+                'description' => 'Müşteri konuyu kapattı: açık kart YOKKEN "tamam", "ok", "anladım", "peki", "sağol", "👍" gibi yazdı — bilgiyi aldı, '
+                    . 'iş istemiyor. Kısa, doğal bir cevapla turu bitirir; müşterinin artık beklemediği soruları kapatır (sistem ertesi gün yeniden sormaz). '
+                    . 'Açık kart varken "tamam" onaydır → confirm. Yarım kalan kaydın sorusunu (hangi proje? kime? seçenekli soru, tutarı belli kayıt) '
+                    . 'kapatma: o zaman soruyu kısaca yeniden sor (ask).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'reply' => ['type' => 'string', 'description' => 'Kısa doğal cevap: "👍", "Tamamdır 👍", "Rica ederim." — rakam tekrarlama, "kayıt yapmadım" deme'],
+                        'question_ids' => ['type' => 'array', 'items' => ['type' => 'string'],
+                            'description' => 'CEVAP BEKLEYEN SORULARIN\'dan müşterinin artık beklemediği bilgi soruları ([soru …]); yoksa boş'],
+                    ],
+                    'required' => ['reply'],
+                ],
+            ],
+            [
                 'name' => 'send_statement',
                 'description' => 'Bir kişinin hesap dökümünü (ekstre) PDF olarak müşteriye gönder ve turu bitir: "Ahmet ekstre", "Yakup taş extra getir", "hesap dökümü". '
                     . 'Yalnız bakiye sorulduysa (PDF istenmediyse) party_overview ile cevap ver.',
@@ -363,11 +379,11 @@ final class AgentToolbox
             'reminder_done' => $this->reminderDone($input),
             'hand_over' => $this->handOver($input),
             'send_statement' => $this->sendStatement($input),
+            'close_topic' => $this->closeTopic($input),
             default => ['hata' => 'Böyle bir araç yok: ' . $name],
         };
     }
 
-    /** Tur bitti mi (müşteriye gidecek kesin bir şey oluştu): soru soruldu ya da onay verildi. */
     /** Bu turda kabul edilmiş, müşteriye gidecek yeni kart var ve ajanın ayrıca kontrol etmesi gerekmiyor (maaş kartı değil). */
     public function cardReady(): bool
     {
@@ -376,9 +392,10 @@ final class AgentToolbox
         return $card !== '' && ($this->outcome['proposal_id'] ?? null) !== null && empty($this->outcome['silent']) && ! str_contains($card, '👷');
     }
 
+    /** Tur bitti mi (müşteriye gidecek kesin bir şey oluştu): soru soruldu, onay verildi ya da müşteri konuyu kapattı. */
     public function finished(): bool
     {
-        return $this->outcome['question'] !== null || $this->outcome['confirmed'] !== null || $this->outcome['handover'] !== null || $this->outcome['media'] !== null;
+        return $this->outcome['closed'] !== null || $this->outcome['question'] !== null || $this->outcome['confirmed'] !== null || $this->outcome['handover'] !== null || $this->outcome['media'] !== null;
     }
 
     private function propose(array $in): array
@@ -578,6 +595,41 @@ final class AgentToolbox
     }
 
     /** Kayıt bitti, sırada kart yok: cevaplanmamış soru varsa kod yeniden sorar (ajanın hatırlamasına kalmaz). */
+    /**
+     * "Tamam / ok / anladım" (21.12 Emre: tahsilat listesine "Tamam" → "Tamam 👍 Yeni bir kayıt yapmadım. … borcu 181.046 ₺" robot gibi,
+     * "Ne kadar tahsil ettin?" sorusu açık kaldı, ertesi kaydın altında yeniden sorulacaktı). Açık kart varken çalışmaz (o zaman onay);
+     * yarım kaydın sorusu (seçenekli ya da müşterinin tutar verdiği) kapanmaz — ajan yeniden sorar.
+     */
+    private function closeTopic(array $in): array
+    {
+        if (AgentProposal::open($this->phone) !== null) {
+            return ['hata' => 'Açık kart var: "tamam" bu kartın onayıdır → confirm çağır (ya da müşteri vazgeçtiyse cancel).'];
+        }
+        $reply = trim((string) ($in['reply'] ?? ''));
+        if ($reply === '' || mb_strlen($reply) > 80 || array_filter(Ops\Numbers::in($reply), fn ($n) => $n >= 100) !== []) {
+            $reply = '👍';
+        }
+        $open = collect(Ops\PendingQuestions::open($this->phone))->keyBy('id');
+        $closed = $kept = [];
+        foreach ((array) ($in['question_ids'] ?? []) as $id) {
+            $q = $open->get((string) $id);
+            if ($q === null) {
+                continue;
+            }
+            Ops\PendingQuestions::isHalfRecord($q) ? $kept[] = $q['id'] : $closed[] = $q['id'];
+        }
+        if ($kept !== []) {
+            return ['hata' => 'Bu soru yarım kalan bir kaydın sorusu (' . implode(', ', $kept) . '); "tamam" ile kapatılmaz, kayıt kaybolur. '
+                . 'Soruyu kısaca yeniden sor (ask) ya da müşteri vazgeçtiyse kapatma, cevabı bekle.'];
+        }
+        if (! $this->shadow) {
+            Ops\PendingQuestions::markAnswered($this->phone, $closed);
+        }
+        $this->outcome['closed'] = $reply;
+
+        return ['kapatıldı' => $closed, 'müşteriye_giden' => $reply];
+    }
+
     private function pendingQuestionLine(): string
     {
         $q = Ops\PendingQuestions::oldest($this->phone);

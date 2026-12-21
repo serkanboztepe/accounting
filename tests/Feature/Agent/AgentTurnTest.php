@@ -612,6 +612,43 @@ class AgentTurnTest extends TestCase
         $this->assertSame('high', AgentTurn::effort(self::PHONE, str_repeat('uzun ', 40), true), 'uzun açıklamalı belge yine high');
     }
 
+    /** 21.12 Emre: kart yokken "Tamam" → kısa doğal cevap, bilgi sorusu kapanır (ertesi kaydın altında yeniden sorulmaz). */
+    public function test_ok_without_card_closes_topic_with_short_reply(): void
+    {
+        \App\Services\Agent\Ops\PendingQuestions::add(self::PHONE, "Onur Sünnetçi'nin sana borcu 181.046,00 ₺. Ne kadar tahsil ettin?", 'Onur sünnetçi tahsilat');
+        $id = \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE)[0]['id'];
+        $this->model($this->toolUse(['close_topic', ['reply' => 'Tamamdır 👍', 'question_ids' => [$id]]]), $this->say('Yeni kayıt yapmadım.'));
+
+        $this->send('Tamam');
+
+        $this->assertCount(1, $this->sent, 'tek tur');
+        $this->assertSame('Tamamdır 👍', $this->lastOut());
+        $this->assertSame([], \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE), 'soru kapandı');
+    }
+
+    /** "Tamam" yarım kaydın sorusunu (seçenekli / müşteri tutar verdi) kapatmaz; açık kart varken close_topic onay yerine geçmez. */
+    public function test_ok_does_not_close_half_record_question_or_open_card(): void
+    {
+        $box = new \App\Services\Agent\AgentToolbox(self::PHONE, 'tamam');
+        \App\Services\Agent\Ops\PendingQuestions::add(self::PHONE, "SGK 84.013,09 ₺ hangi projeye?\n*1* Cumhuriyet\n*2* Genel", '');
+        \App\Services\Agent\Ops\PendingQuestions::add(self::PHONE, 'Kime sattın?', '90 bine sattım');
+        $ids = array_column(\App\Services\Agent\Ops\PendingQuestions::open(self::PHONE), 'id');
+        $this->assertCount(2, $ids);
+        foreach ($ids as $id) {
+            $out = $box->run('close_topic', ['reply' => '👍', 'question_ids' => [$id]]);
+            $this->assertArrayHasKey('hata', $out);
+        }
+        $this->assertNull($box->outcome['closed']);
+        $this->assertCount(2, \App\Services\Agent\Ops\PendingQuestions::open(self::PHONE), 'yarım kayıt soruları açık');
+
+        $party = Party::create(['name' => 'Tamam Testi']);
+        \App\Services\Agent\Ops\AgentProposal::propose(self::PHONE, [['type' => 'record', 'entry' => ['kind' => 'purchase', 'party_id' => $party->id,
+            'amount' => 500, 'paid' => false, 'description' => 'x', 'no_project' => true]]], 'x');
+        $this->assertNotNull(\App\Services\Agent\Ops\AgentProposal::open(self::PHONE));
+        $this->assertArrayHasKey('hata', $box->run('close_topic', ['reply' => '👍']));
+        $this->assertNull($box->outcome['closed']);
+    }
+
     public function test_morning_dump_lists_agent_turns_and_costs(): void
     {
         $this->assertSame([], AgentLog::dumpLines(now()->subDay()));
@@ -646,7 +683,7 @@ class AgentTurnTest extends TestCase
     public function test_tool_definitions_are_stable_and_valid(): void
     {
         $tools = AgentToolbox::definitions();
-        $this->assertSame(['find_party', 'party_overview', 'records', 'report', 'search_conversations', 'sql_select', 'propose', 'confirm', 'cancel', 'ask', 'send_statement', 'hand_over', 'remember', 'reminder_done'],
+        $this->assertSame(['find_party', 'party_overview', 'records', 'report', 'search_conversations', 'sql_select', 'propose', 'confirm', 'cancel', 'ask', 'close_topic', 'send_statement', 'hand_over', 'remember', 'reminder_done'],
             array_column($tools, 'name'));
         $this->assertSame(json_encode($tools), json_encode(AgentToolbox::definitions()), 'önbellek için bayt bayt aynı');
         foreach ($tools as $tool) {

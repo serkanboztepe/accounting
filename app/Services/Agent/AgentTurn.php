@@ -119,6 +119,9 @@ class AgentTurn
         if (! empty($outcome['media'])) {
             return [$outcome['media']]; // [metin, PDF bağlantısı] — kontrolcü ek olarak gönderir
         }
+        if (! empty($outcome['closed'])) {
+            return [$outcome['closed']]; // "tamam" → kısa doğal cevap (close_topic); ajanın başka cümlesi eklenmez
+        }
         $agentText = trim($agentText);
         $fixed = $outcome['confirmed'] ?? $outcome['question'] ?? $outcome['card'] ?? null;
         if ($fixed !== null && ! empty($outcome['silent'])) {
