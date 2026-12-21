@@ -539,6 +539,58 @@ class AgentTurnTest extends TestCase
         $this->assertFalse(Cache::has('wa-photo-busy:' . Phone::normalize(self::PHONE)), 'okunuyor işareti kalktı');
     }
 
+    /**
+     * 21.12 Yıldız "fiş okumada gecikme": fotoğraf gelince hemen "Aldım, bakıyorum…" gider (kart okuma bitince ayrı mesaj); fotoğrafta
+     * düşünme medium; kart kabul edilince ajanın giriş cümlesi için ikinci tur beklenmez (propose'la aynı cevaptaki not kartla gider).
+     */
+    public function test_photo_gets_instant_ack_and_card_without_extra_round(): void
+    {
+        \App\Http\Controllers\WhatsappWebhookController::$agentPageWait = 0;
+        $party = Party::create(['name' => 'Hız Testi Petrol']);
+        $propose = $this->toolUse(['propose', ['ops' => [['type' => 'record', 'entry' => ['kind' => 'purchase', 'party_id' => $party->id,
+            'amount' => 3948.30, 'paid' => false, 'description' => 'Kurşunsuz 95', 'no_project' => true]]]]]);
+        array_splice($propose['content'], 1, 0, [['type' => 'text', 'text' => 'Fişte cari hesaba yazılmış.']]);
+        $responses = [$propose, $this->say('Kartı hazırladım.')];
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        $sent = &$this->sent;
+        $sent = [];
+        Http::fake(function (Request $r) use (&$sent, &$responses) {
+            if (str_contains($r->url(), 'api.anthropic.com')) {
+                $sent[] = ['headers' => $r->headers(), 'body' => $r->data()];
+
+                return Http::response(array_shift($responses) ?? $this->say('?'), 200);
+            }
+
+            return str_contains($r->url(), 'media.test') ? Http::response('jpeg', 200, ['Content-Type' => 'image/jpeg']) : Http::response(['sid' => 'SMx'], 201);
+        });
+
+        $twiml = $this->post('/whatsapp/webhook', ['From' => self::PHONE, 'Body' => '', 'NumMedia' => 1, 'MessageSid' => 'SMack1',
+            'MediaUrl0' => 'https://media.test/1', 'MediaContentType0' => 'image/jpeg'])->assertOk()->getContent();
+
+        $this->assertStringContainsString('Aldım, bakıyorum', html_entity_decode($twiml), 'hemen giden ilk cevap');
+        $this->assertCount(1, $this->sent, 'kart hazır olunca ikinci tur yok');
+        $this->assertSame('medium', $this->sent[0]['body']['output_config']['effort']);
+        $out = (string) $this->lastOut();
+        $this->assertStringContainsString('Fişte cari hesaba yazılmış.', $out, 'propose ile aynı cevaptaki not kartla gider');
+        $this->assertStringContainsString('3.948,30', $out);
+        $this->assertStringNotContainsString('Kartı hazırladım', $out);
+        $this->assertFalse(Cache::has('wa-photo-ack:' . Phone::normalize(self::PHONE)), 'okuma bitince işaret kalktı');
+    }
+
+    /** Maaş kartında (👷) ajan kartı görüp düzeltebilsin diye tur erken bitmez (335 kartın 9'unda yeniden önerdi, çoğu maaş). */
+    public function test_salary_card_still_gets_the_agents_review_round(): void
+    {
+        $box = new \App\Services\Agent\AgentToolbox(self::PHONE, 'x');
+        $box->outcome['card'] = "👷 *MURAT* — 25.000,00 ₺ ödeme";
+        $box->outcome['proposal_id'] = 1;
+        $this->assertFalse($box->cardReady());
+        $box->outcome['card'] = '📝 Alış (veresiye) — X *100,00 ₺*';
+        $this->assertTrue($box->cardReady());
+        $box->outcome['silent'] = true;
+        $this->assertFalse($box->cardReady(), 'sıraya alınan kart: kodun metni zaten gidiyor');
+        $this->assertSame('high', AgentTurn::effort(self::PHONE, str_repeat('uzun ', 40), true), 'uzun açıklamalı belge yine high');
+    }
+
     public function test_morning_dump_lists_agent_turns_and_costs(): void
     {
         $this->assertSame([], AgentLog::dumpLines(now()->subDay()));

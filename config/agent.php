@@ -26,6 +26,8 @@ return [
     // Düşünme derinliği: rutin tur / belirsiz-para-düzeltme turu (kod seçer). Fable'da düşünme hep açıktır.
     'effort' => env('AGENT_EFFORT', 'medium'),
     'effort_hard' => env('AGENT_EFFORT_HARD', 'high'),
+    // Fiş/dekont/fotoğraf turu (21.12: high → medium, okuma 2-3 sn kısalsın). Okuma bozulursa .env AGENT_EFFORT_MEDIA=high.
+    'effort_media' => env('AGENT_EFFORT_MEDIA', 'medium'),
     // Güvenlik süzgeci bir isteği geri çevirirse sunucu aynı isteği önerilen yedek modelde çalıştırır.
     'server_fallbacks' => (bool) env('AGENT_SERVER_FALLBACKS', true),
     'max_steps' => (int) env('AGENT_MAX_STEPS', 8),

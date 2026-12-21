@@ -124,6 +124,12 @@ final class AgentRunner
                 $stop = 'finished_by_tool';
                 break;
             }
+            // Kart hazır (21.12, Yıldız "fiş okumada gecikme"): ajanın giriş cümlesi için bir tur daha (~2 sn) beklenmez; propose'la aynı
+            // cevapta yazdığı kısa not ($text) kartla gider. Maaş kartı (👷) hariç: orada ajan kartı kontrol edip düzeltiyor (335 kartın 9'u, çoğu maaş).
+            if ($toolbox->cardReady() && end($calls)['name'] === 'propose') {
+                $stop = 'card_ready';
+                break;
+            }
             if ($step === (int) config('agent.max_steps')) {
                 $stop = 'max_steps';
                 $text = '';

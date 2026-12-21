@@ -164,7 +164,11 @@ class AgentTurn
         return $line !== '' ? '(' . mb_substr($line, 0, 90) . ')' : '';
     }
 
-    /** Rutin tur medium; açık kart varken itiraz/düzeltme, uzun ya da ekli mesaj high. "evet" gibi kısa onay low. */
+    /**
+     * Rutin tur medium; açık kart varken itiraz/düzeltme ya da uzun mesaj high. "evet" gibi kısa onay low.
+     * Ekli mesaj (fiş/dekont) 21.12'den beri agent.effort_media (varsayılan medium; eskiden high) — Yıldız "fiş okumada gecikme".
+     * GERÇEK AI İLE DENENMEDİ (kullanıcı: şimdilik ücretli test yok); okuma bozulursa AGENT_EFFORT_MEDIA=high.
+     */
     public static function effort(string $phone, string $body, bool $hasMedia): string
     {
         $open = AgentProposal::open($phone) !== null;
@@ -172,8 +176,11 @@ class AgentTurn
         if ($open && $short && \App\Services\Whatsapp\ChatAssistant::hasAssent($body)) {
             return 'low';
         }
-        if ($hasMedia || ($open && ! $short) || mb_strlen($body) > 160) {
+        if (($open && ! $short) || mb_strlen($body) > 160) {
             return (string) config('agent.effort_hard');
+        }
+        if ($hasMedia) {
+            return (string) config('agent.effort_media', config('agent.effort'));
         }
 
         return (string) config('agent.effort');

@@ -368,6 +368,14 @@ final class AgentToolbox
     }
 
     /** Tur bitti mi (müşteriye gidecek kesin bir şey oluştu): soru soruldu ya da onay verildi. */
+    /** Bu turda kabul edilmiş, müşteriye gidecek yeni kart var ve ajanın ayrıca kontrol etmesi gerekmiyor (maaş kartı değil). */
+    public function cardReady(): bool
+    {
+        $card = (string) ($this->outcome['card'] ?? '');
+
+        return $card !== '' && ($this->outcome['proposal_id'] ?? null) !== null && empty($this->outcome['silent']) && ! str_contains($card, '👷');
+    }
+
     public function finished(): bool
     {
         return $this->outcome['question'] !== null || $this->outcome['confirmed'] !== null || $this->outcome['handover'] !== null || $this->outcome['media'] !== null;

@@ -150,7 +150,7 @@ class WhatsappWebhookController extends Controller
                 $first = collect($this->photoQueue($phone))->every(fn ($i) => ! empty($i['_text']));
                 $this->enqueuePhoto($request, $phone);
                 $this->scheduleDrain($phone);
-                if (! $first) {
+                if (! $first || Cache::has(Tenancy::key('wa-photo-ack:' . Phone::normalize($phone)))) {
                     return response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, ['Content-Type' => 'text/xml']);
                 }
                 // Birlikte gönderilen sözleşme sayfası öncekiyle birleşebilir — "sırayla" demek yanıltıyordu (22.10 Kamuran).
@@ -405,7 +405,11 @@ class WhatsappWebhookController extends Controller
     private bool $agentPhotoTurn = false;
 
     /** Ajan için birlikte gönderilen sayfaları bekleme süresi (sn); testte kısaltılır. Sözleşme akışındaki $pageWait'ten kısa: her fotoğraf bunu bekler. */
-    public static float $agentPageWait = 3;
+    // 21.12 (Yıldız "fiş okumada gecikme"): 3 → 1,5 sn. Birlikte gönderilen sayfalar ~1 sn arayla gelir; biri gelince 2 sn daha beklenir.
+    public static float $agentPageWait = 1.5;
+
+    /** Ajan fotoğraf turunda hemen giden ilk cevap (kullanıcı 21.12: "aldım bakıyorum hemen dönsün"); kart okuma bitince ayrı gider. */
+    public const PHOTO_ACK = '📷 Aldım, bakıyorum…';
 
     /**
      * Ajana verilecek görseller: bu fotoğraf + birlikte gönderilip sıraya giren sayfalar (en çok 5). Sayfalar tek turda okunur —
@@ -449,9 +453,10 @@ class WhatsappWebhookController extends Controller
         $input = $this->agentInput;
         $lockName = Tenancy::key('wa-msg:' . Phone::normalize($phone));
         $photoBusy = $this->photoBusyKey($phone);
+        $photoAck = Tenancy::key('wa-photo-ack:' . Phone::normalize($phone));
 
         $done = false; // bir kez: uzun yaşayan süreçte (test, kuyruk işçisi) sonraki isteklerin bitişinde yeniden çalışmasın
-        app()->terminating(function () use ($firm, $work, $phone, $incoming, $lockName, $lockOwner, $input, $photoBusy, &$done) {
+        app()->terminating(function () use ($firm, $work, $phone, $incoming, $lockName, $lockOwner, $input, $photoBusy, $photoAck, &$done) {
             if ($done) {
                 return;
             }
@@ -478,6 +483,7 @@ class WhatsappWebhookController extends Controller
                 Log::error('Ajan turu çalıştırılamadı', ['msg' => $e->getMessage()]);
             } finally {
                 Cache::forget($photoBusy);
+                Cache::forget($photoAck); // okuma bitti: sonra gelen fotoğrafa yine "bunu da aldım" gidebilir
                 Cache::restoreLock($lockName, $lockOwner)->release();
             }
             // Ajan bu işi eski asistana devretti (maaş, hatırlatma, stok, anlaşma, çek…): kilit bırakıldı, aynı mesaj eski yolda
@@ -851,6 +857,14 @@ class WhatsappWebhookController extends Controller
             $this->agentInput = $request->all();
             $this->sendTypingIndicator((string) $request->input('MessageSid', ''));
             $this->replies = [];
+            if ($numMedia > 0) {
+                // Fotoğraf/belge okuması 7-12 sn sürer: müşteri beklediğini bilsin, aynı fişi yeniden göndermesin (Ferhat 20.12).
+                // Birlikte gelen sayfalara ayrıca "bunu da aldım" gitmez (wa-photo-ack).
+                Cache::put(Tenancy::key('wa-photo-ack:' . Phone::normalize($phone)), true, now()->addMinutes(3));
+                $this->logMessage($phone, 'out', self::PHOTO_ACK, false);
+
+                return $this->twiml(self::PHOTO_ACK);
+            }
 
             return response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, ['Content-Type' => 'text/xml']);
         }
