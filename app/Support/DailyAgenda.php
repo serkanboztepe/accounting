@@ -20,6 +20,9 @@ use Illuminate\Support\Collection;
  */
 final class DailyAgenda
 {
+    /** Listenin son satırı; "tamam" cevabında listenin son giden mesaj olduğunu bununla tanırız (answerableItems). */
+    public const DONE_HINT = 'Biten işi "bitti" diye yazman yeterli';
+
     /** @return array<string, string> numara → liste metni */
     public static function build(Carbon $today): array
     {
@@ -56,7 +59,7 @@ final class DailyAgenda
                 $sections[] = ($sections === [] ? '📋 ' : '') . "*Bekleyenler*\n" . implode("\n", $pending);
             }
             if ($todayLines !== [] || $pending !== []) {
-                $sections[] = 'Biten işi "bitti" diye yazman yeterli (ör. *' . mb_strimwidth(self::plain($rows->first(fn ($r) => self::occursOn($r, $today) || self::pendingDays($r, $today) !== null)), 0, 30, '…') . ' bitti*).';
+                $sections[] = self::DONE_HINT . ' (ör. *' . mb_strimwidth(self::plain($rows->first(fn ($r) => self::occursOn($r, $today) || self::pendingDays($r, $today) !== null)), 0, 30, '…') . ' bitti*).';
             }
             if ($card = $cards->get($phone)) {
                 $sections[] = self::cardSection($card);
@@ -159,6 +162,33 @@ final class DailyAgenda
                 $r->saveQuietly();
             }
         }
+    }
+
+    /**
+     * Sabah listesine "tamam" (22.12 Ferhat: tek işli listeye "Tamam" → yalnız 👍, iş ertesi gün yine "Bekleyenler"deydi): son giden
+     * mesaj bugünün listesiyse (cevap penceresinde) listedeki bitirilebilir işler — Bugün + Bekleyenler ("Yarın" değil). Liste son
+     * giden mesaj değilse null (o zaman "tamam" başka bir şeye cevaptır).
+     *
+     * @return Collection<int, Reminder>|null
+     */
+    public static function answerableItems(string $phone): ?Collection
+    {
+        $phone = Phone::normalize($phone);
+        $last = \App\Models\WhatsappMessage::where('phone', $phone)->where('direction', 'out')->latest('id')->first();
+        if (! $last || $last->kind !== 'reminder' || ! str_contains((string) $last->body, self::DONE_HINT)
+            || $last->created_at->lt(now()->subHours(Reminder::REPLY_WINDOW_HOURS))) {
+            return null;
+        }
+        $today = Carbon::now(Reminder::TIMEZONE)->startOfDay();
+
+        return self::rows()->filter(function (Reminder $r) use ($phone, $today) {
+            if (Phone::normalize($r->phone) !== $phone || ! $r->pending_on) {
+                return false;
+            }
+            $days = (int) Carbon::parse($r->pending_on->toDateString(), Reminder::TIMEZONE)->diffInDays($today, false);
+
+            return $days >= 0 && $days <= Reminder::PENDING_DAYS;
+        })->sortBy('pending_on')->values();
     }
 
     /**

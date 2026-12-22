@@ -178,6 +178,60 @@ class WhatsappReminderFlowTest extends TestCase
         $this->assertNull($listed->fresh()->done_at, 'sabah listesindeki iş "tamam"la kapanmaz (belirsiz)');
     }
 
+    /** Sabah listesi: dünden bekleyen iş(ler) + bugünkü liste gönderildi (son giden mesaj liste). */
+    private function morningListWith(array $tasks): array
+    {
+        $rows = [];
+        foreach ($tasks as $t) {
+            $r = \App\Support\Reminders::fromDraft(['description' => $t, 'event_date' => '2026-10-10', 'tracked' => true], self::PHONE);
+            $r->status = 'active';
+            $r->save();
+            $rows[] = $r;
+        }
+        Carbon::setTestNow(Carbon::parse('2026-10-10 09:00', Reminder::TIMEZONE));
+        \App\Support\DailyAgenda::consume(Carbon::parse('2026-10-10', Reminder::TIMEZONE));
+        Carbon::setTestNow(Carbon::parse('2026-10-11 09:00', Reminder::TIMEZONE));
+        $text = \App\Support\DailyAgenda::build(Carbon::parse('2026-10-11', Reminder::TIMEZONE))[self::NORM] ?? '';
+        $this->assertStringContainsString('*Bekleyenler*', $text);
+        WhatsappMessage::create(['phone' => self::NORM, 'direction' => 'out', 'body' => $text, 'kind' => 'reminder']);
+        \App\Support\DailyAgenda::consume(Carbon::parse('2026-10-11', Reminder::TIMEZONE));
+        Carbon::setTestNow(Carbon::parse('2026-10-11 09:01', Reminder::TIMEZONE));
+        $this->fakeAi(); // "tamam" AI'a gitmez
+
+        return $rows;
+    }
+
+    /** 22.12 Ferhat: tek işli sabah listesine "Tamam" → yalnız 👍 deniyordu, iş ertesi gün yine "Bekleyenler"deydi. */
+    public function test_tamam_to_a_single_item_morning_list_marks_it_done(): void
+    {
+        [$task] = $this->morningListWith(['Mehmet Bey\'i ara']);
+
+        $this->assertStringContainsString("Bitti olarak işaretledim: Mehmet Bey'i ara", $this->send('Tamam'));
+        $this->assertNotNull($task->fresh()->done_at);
+        $this->assertArrayNotHasKey(self::NORM, \App\Support\DailyAgenda::build(Carbon::parse('2026-10-12', Reminder::TIMEZONE)));
+    }
+
+    public function test_tamam_to_a_multi_item_morning_list_asks_which_one(): void
+    {
+        [$a, $b] = $this->morningListWith(['Mehmet Bey\'i ara', 'Çıktıları al']);
+
+        $reply = $this->send('Tamam');
+        $this->assertStringContainsString('Hangisi bitti?', $reply);
+        $this->assertStringContainsString("• Mehmet Bey'i ara", $reply);
+        $this->assertStringContainsString('• Çıktıları al', $reply);
+        $this->assertNull($a->fresh()->done_at);
+        $this->assertNull($b->fresh()->done_at);
+    }
+
+    public function test_tamam_after_another_message_does_not_close_the_morning_list_item(): void
+    {
+        [$task] = $this->morningListWith(['Mehmet Bey\'i ara']);
+        WhatsappMessage::create(['phone' => self::NORM, 'direction' => 'out', 'body' => 'Başka bir cevap']); // liste artık son mesaj değil
+
+        $this->send('Tamam');
+        $this->assertNull($task->fresh()->done_at);
+    }
+
     public function test_tamam_marks_all_seen_and_keeps_remaining_alarms(): void
     {
         $ali = Reminder::create(['phone' => self::NORM, 'text' => "Ali'den parayı al", 'event_date' => '2026-10-12']);

@@ -1016,6 +1016,14 @@ class WhatsappWebhookController extends Controller
             Cache::put($this->photoBusyKey($phone), true, now()->addMinutes(3)); // okunurken gelen foto beklemesin (bkz. kilit)
         }
 
+        // Sabah listesine "tamam" (22.12 Ferhat, kullanıcı kararı): listede tek iş varsa o iş bitti; birden çok işse hangisi sorulur.
+        if (! $pending && $image === null && $this->isConfirm($body)
+            && ($items = \App\Support\DailyAgenda::answerableItems($phone)) !== null && $items->isNotEmpty()) {
+            $this->inboundKind = 'reminder_ack';
+
+            return $this->twiml($this->agendaAck($phone, $items));
+        }
+
         // Bekleyen taslak yokken gelen "evet"/"iptal"/numara: yeni kayıt SANMA (0 ₺'lik gider açılıyordu).
         // Taslak yokken "tamam" / "evet": az önce gönderilen hatırlatma(lar) görüldü (kayıt yok). Kalan
         // hatırlatmalar iptal edilmez — olay günü yine hatırlatılır.
@@ -1732,6 +1740,31 @@ class WhatsappWebhookController extends Controller
         }
 
         return is_string($out) ? $done . "\n\n➡️ *Sıradaki:*\n" . $out : $done;
+    }
+
+    /**
+     * Sabah listesine "tamam": tek iş → bitti; birden çok iş → hangisi bitti sorulur (iş adıyla "bitti" yazınca ajan kapatır). Her iki
+     * durumda listenin taşıdığı hatırlatmalar görüldü sayılır (eski "tamam" davranışı).
+     *
+     * @param  \Illuminate\Support\Collection<int, Reminder>  $items
+     */
+    private function agendaAck(string $phone, \Illuminate\Support\Collection $items): string
+    {
+        $done = $items->count() === 1 ? $items->first() : null;
+        if ($done) {
+            $done->markDone();
+        }
+        foreach (Reminder::allAwaitingReply(Phone::normalize($phone)) as $seen) {
+            if (! $done || $seen->id !== $done->id) {
+                $seen->markSeen();
+            }
+        }
+        if ($done) {
+            return '👍 Bitti olarak işaretledim: ' . $done->fresh()->doneLabel();
+        }
+
+        return "Hangisi bitti? Biten işi adıyla *bitti* diye yaz:\n"
+            . $items->map(fn (Reminder $r) => '• ' . trim((string) preg_replace('/\s+/u', ' ', (string) $r->text)))->implode("\n");
     }
 
     /**
