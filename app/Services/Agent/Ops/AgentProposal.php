@@ -33,7 +33,7 @@ use RuntimeException;
  */
 final class AgentProposal
 {
-    public const OP_TYPES = ['record', 'delete', 'edit', 'target_balance', 'check_cleared', 'check_endorse', 'return'];
+    public const OP_TYPES = ['record', 'delete', 'edit', 'target_balance', 'check_cleared', 'check_endorse', 'return', 'place_add'];
 
     /** Gösterilmiş kartın aynısı yeniden önerilirse diriltilebileceği süre (yarım kayıt hatırlatma penceresiyle aynı). */
     private const REVIVE_HOURS = 23;
@@ -297,7 +297,7 @@ final class AgentProposal
             $text = '✅ Kaydedildi: ' . $what . ($balances !== '' ? "\n" . $balances : '');
         }
 
-        return ['text' => $text . "\nYanlışsa *geri al* yaz."] + $r;
+        return ['text' => $text . (empty($r['places_only']) ? "\nYanlışsa *geri al* yaz." : '')] + $r;
     }
 
     /** Ortak yazma: kilitli okuma, işlemler tek işlemde, hatırlatma kapatma, onay metni. */
@@ -342,7 +342,10 @@ final class AgentProposal
             default => implode("\n\n", $run['texts']) . "\n✅ Karttaki diğer kayıtlar da yazıldı." . ($lines ? "\n" . implode("\n", $lines) : ''),
         };
 
-        return ['ok' => true, 'created' => $run['created'], 'party_ids' => $run['party_ids'], 'text' => $text];
+        // Yalnız yer açıldıysa "geri al" sözü verilmez: geri alma yalnız para kayıtlarını siler (kişi/yer kalır).
+        $placesOnly = $run['places'] > 0 && $run['created'] === [] && $run['deletes'] === 0;
+
+        return ['ok' => true, 'created' => $run['created'], 'party_ids' => $run['party_ids'], 'text' => $text, 'places_only' => $placesOnly];
     }
 
     /** @return array{ok: bool, reason?: string, question?: string} */
@@ -376,7 +379,8 @@ final class AgentProposal
     private static function apply(string $phone, array $ops, string $sourceText): array
     {
         $s = ['issues' => [], 'warnings' => [], 'notes' => [], 'lines' => [], 'created' => [], 'created_lines' => [], 'before' => [],
-            'party_ids' => [], 'committed_party_ids' => [], 'refs' => [], 'amounts' => [], 'old_amounts' => [], 'deletes' => 0, 'raw_lines' => [], 'texts' => [], 'new_party' => false];
+            'party_ids' => [], 'committed_party_ids' => [], 'refs' => [], 'amounts' => [], 'old_amounts' => [], 'deletes' => 0, 'raw_lines' => [], 'texts' => [], 'new_party' => false,
+            'places' => 0];
 
         foreach ($ops as $i => $op) {
             $type = (string) ($op['type'] ?? '');
@@ -389,6 +393,7 @@ final class AgentProposal
                 'check_cleared' => self::applyCheckCleared($s, $phone, (array) ($op['check_ids'] ?? []), $sourceText),
                 'check_endorse' => self::applyCheckEndorse($s, $op),
                 'return' => self::applyReturn($s, $phone, $op, $sourceText),
+                'place_add' => self::applyPlaceAdd($s, (array) ($op['places'] ?? [])),
                 default => ['type şunlardan biri olmalı: ' . implode(', ', self::OP_TYPES) . '.'],
             };
             if ($issues !== []) {
@@ -418,7 +423,7 @@ final class AgentProposal
             'party_ids' => array_values(array_unique(array_map('intval', $s['party_ids']))), 'refs' => array_values(array_unique($s['refs'])),
             'numbers' => array_values(array_unique(array_map(fn ($n) => round((float) $n, 2), $numbers))),
             'amounts' => $s['amounts'], 'deletes' => $s['deletes'], 'raw_lines' => array_keys($s['raw_lines']), 'texts' => $s['texts'],
-            'committed_party_ids' => $s['committed_party_ids'], 'new_party' => $s['new_party'],
+            'committed_party_ids' => $s['committed_party_ids'], 'new_party' => $s['new_party'], 'places' => $s['places'],
         ];
     }
 
@@ -698,6 +703,59 @@ final class AgentProposal
         if ($checks->contains(fn ($c) => (int) $c->party_id === (int) $party->id)) {
             $s['warnings'][] = 'Çeki bize veren kişiye geri veriliyor (' . $party->name . ') — müşteri bunu söylediyse sorun yok, söylemediyse sor.';
         }
+
+        return [];
+    }
+
+    /**
+     * Boş yer aç (22.12 Oktay: ÇKS belgesindeki 9 parsel için "bunları tarlalarıma ekle" → "yer ilk kayıtla açılır" deniyordu). Yer artık
+     * ilk gideri beklemez; kartla onaylanır. Aynı adda (büyük/küçük harf fark etmez) kayıtlı yer atlanır; not, yerin notlarına yazılır.
+     *
+     * @return list<string>
+     */
+    private static function applyPlaceAdd(array &$s, array $places): array
+    {
+        if (! \App\Support\Features::places()) {
+            return ['Bu işletmede ' . \App\Support\Labels::projects() . ' kapalı — yer açılamaz. Müşteriye söyle.'];
+        }
+        $existing = \App\Models\Project::pluck('name')->mapWithKeys(fn ($n) => [mb_strtolower(trim((string) $n)) => (string) $n])->all();
+        $new = [];
+        $skipped = [];
+        foreach ($places as $place) {
+            $name = trim((string) preg_replace('/\s+/u', ' ', (string) (is_array($place) ? ($place['name'] ?? '') : $place)));
+            $note = is_array($place) ? trim((string) preg_replace('/\s+/u', ' ', (string) ($place['note'] ?? ''))) : '';
+            if ($name === '') {
+                continue;
+            }
+            $name = mb_substr($name, 0, 120);
+            $key = mb_strtolower($name);
+            if (isset($existing[$key]) || isset($new[$key])) {
+                $skipped[] = $existing[$key] ?? $name;
+
+                continue;
+            }
+            $new[$key] = ['name' => $name, 'note' => mb_substr($note, 0, 500)];
+        }
+        if ($new === []) {
+            return [$skipped !== [] ? 'Bu yerler zaten kayıtlı: ' . implode(', ', array_unique($skipped)) . ' — açılacak yeni yer yok; müşteriye söyle.'
+                : 'places boş — açılacak yerlerin adını ver ([{name, note}]).'];
+        }
+        if (count($new) > 30) {
+            return ['Bir kartta en çok 30 yer açılır (' . count($new) . ' istendi) — böl.'];
+        }
+        foreach ($new as $p) {
+            \App\Models\Project::create(['name' => $p['name'], 'status' => 'active', 'notes' => $p['note'] !== '' ? $p['note'] : null]);
+        }
+        $label = mb_strtolower(\App\Support\Labels::project());
+        $list = collect($new)->map(fn ($p) => '• ' . $p['name'] . ($p['note'] !== '' ? ' — ' . $p['note'] : ''))->implode("\n");
+        $s['raw_lines'][count($s['lines'])] = true;
+        $s['lines'][] = '📍 *Yeni ' . $label . (count($new) > 1 ? ' (' . count($new) . ')' : '') . "*\n" . $list;
+        $s['texts'][] = '✅ ' . (count($new) > 1 ? count($new) . ' ' . $label . ' açtım' : mb_strtoupper(mb_substr($label, 0, 1)) . mb_substr($label, 1) . ' açtım') . ': '
+            . collect($new)->pluck('name')->implode(', ') . '.';
+        if ($skipped !== []) {
+            $s['notes'][] = 'Zaten kayıtlı olduğu için atlandı: ' . implode(', ', array_unique($skipped)) . '.';
+        }
+        $s['places'] += count($new);
 
         return [];
     }

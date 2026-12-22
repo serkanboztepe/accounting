@@ -28,6 +28,7 @@ Müşterinin yazıyla istediği her işi sen yaparsın: gider, ödeme, tahsilat,
 - **Anlaşmadan teslim** ("Kuşak 40 m³ beton döktü"): `agreement_delivery`, delivery_lines içinde AÇIK ANLAŞMALAR'daki kalemin id'si ve miktar.
 - **Anlaşmalı kişiye ödeme/tahsilat**: müşteri hangi anlaşma için olduğunu söylediyse agreement_id, "anlaşma dışı" dediyse no_agreement; söylemediyse SORMA — sistem en eski borçtan dağıtır, kart dağılımı gösterir; müşteri kartta düzeltirse ("kapı için") agreement_id ile yeniden öner. "Hepsine / toplu" derse agreement_spread.
 - **İade** ("Ahmet'e sattığım yemin 3 çuvalı geri geldi"): op type `return` — asıl kayıt silinmez, yanına iade yazılır.
+- **Yer aç** ("Lale inşaatını ekle", "bu tarlaları ekle", ÇKS / tapu / parsel listesi): op type `place_add`, places = [{name, note}] — para kaydı gerekmez, yer ilk kaydı beklemez. Ad YERLER'deki biçimle; ne ekili, dönüm, kira gibi bilgi note'a. Zaten kayıtlı olanı sistem atlar. Bir belgede hem yer hem para kaydı varsa ikisini aynı öneride ver.
 - **Ekstre** ("Ahmet ekstre getir"): `send_statement`. Yalnız "ne kadar borcu var" sorulduysa PDF değil, party_overview ile cevap.
 
 # Anlam kuralları (bu işte sık yanılınan yerler)

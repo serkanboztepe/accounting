@@ -235,7 +235,8 @@ final class AgentToolbox
                                         . 'target_balance = "X kaldı / X borcum var": kayıtla karşılaştır (party_id, side, amount, reason) · '
                                         . 'check_cleared = bekleyen çek ödendi / tahsil edildi (check_ids; yeni para kaydı yazılmaz) · '
                                         . 'check_endorse = elindeki ALINMIŞ çeki başkasına verdi / ciro etti (check_ids + party_id = çeki alan kişi, date söylendiyse; yeni çek açılmaz, alan kişiye ödeme yazılır) · '
-                                        . 'return = iade: sattığımız mal geri geldi / aldığımız mal geri verildi (party, text, side, quantity, amount, money_back)'],
+                                        . 'return = iade: sattığımız mal geri geldi / aldığımız mal geri verildi (party, text, side, quantity, amount, money_back) · '
+                                        . 'place_add = boş yer / şantiye / şube / tarla aç (places), para kaydı olmadan'],
                                 'entry' => $entry,
                                 'refs' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'delete: silinecek kayıtların ref\'leri (ör. "ledger:12")'],
                                 'ref' => ['type' => ['string', 'null'], 'description' => 'edit: düzeltilecek kaydın ref\'i'],
@@ -249,6 +250,9 @@ final class AgentToolbox
                                 'date' => ['type' => ['string', 'null'], 'description' => 'return: asıl satış/alış tarihi söylendiyse YYYY-MM-DD · check_endorse: çeki verdiği gün (söylendiyse; vade DEĞİL)'],
                                 'quantity' => ['type' => ['number', 'null'], 'description' => 'return: geri gelen/giden miktar; söylenmediyse null (tamamı)'],
                                 'money_back' => ['type' => ['boolean', 'null'], 'description' => 'return: true = parası da geri verildi/alındı'],
+                                'places' => ['type' => 'array', 'description' => 'place_add: açılacak yerler. name = yerin adı, işletmenin YERLER listesindeki ad biçimiyle '
+                                    . '(ör. listede "Tarla 123/50 · 2026" varsa "Tarla 174/2 · 2026"); note = kısa not (ne ekili, dönüm, kira/kendi malı) ya da null',
+                                    'items' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string'], 'note' => ['type' => ['string', 'null']]], 'required' => ['name']]],
                                 'reason' => ['type' => ['string', 'null'], 'enum' => ['payment', 'old_debt', null],
                                     'description' => 'target_balance, fark varsa ve müşteri sebebini söylediyse: payment = yazılmamış ödeme/tahsilat · old_debt = eski borç farklıydı'],
                             ],
