@@ -39,6 +39,13 @@ return [
         'label' => 'Nalbur / yapı market',
         'knowledge' => 'Ürünlü alış-satış yapar; müşteriye veresiye satar ve tahsilat yapar; toptancıdan mal alır.',
     ],
+    'trade' => [
+        'label' => 'Toptan / perakende ticaret',
+        'knowledge' => 'Mal alıp satar: toptancıdan, fabrikadan ya da üreticiden alır (çoğu veresiye, sonra öder); hem toptan (bayiye, büyük '
+            . 'müşteriye) hem perakende satar, müşteriye veresiye verir ve tahsilat yapar. "Ahmet\'e 20 çuval verdim" = satış (Ahmet borçlanır); '
+            . '"fabrikadan 10 ton geldi" = alış. Malla ödeme (takas) olabilir: "parasını ürünle ödedi, hesabından düş". Nakliye, şoför, dükkân '
+            . 'kirası gider. Ne sattığı işletme notunda yazar.',
+    ],
     'tyre_shop' => [
         'label' => 'Lastikçi / oto servis',
         'knowledge' => 'Lastik satar, montaj-balans hizmeti verir; veresiye müşterisi olur; toptancıdan lastik alır.',
