@@ -107,6 +107,18 @@ class SaleDiscountTest extends TestCase
         $this->assertEqualsWithDelta(8500, (float) $sale->total_amount, 0.01);
     }
 
+    /** İndirim tarihin yanında (grid içinde) — toplamdan büyükse pencere kaydetmez. */
+    public function test_party_sale_window_rejects_discount_above_total(): void
+    {
+        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
+            ->mountAction('newSale')
+            ->set('mountedActions.0.data.lines', ['x' => ['product_id' => $this->feed->id, 'quantity' => 2, 'unit_price' => '450,00', 'amount' => '900,00']])
+            ->set('mountedActions.0.data.discount_amount', '1.000,00')
+            ->callMountedAction()
+            ->assertHasActionErrors(['discount_amount']);
+        $this->assertSame(0, Sale::where('party_id', $this->party->id)->count());
+    }
+
     /** 23.12: adetli üründe miktar virgülsüz ve tam sayı; düzenlemede "20.00" değil "20". */
     public function test_count_unit_quantity_is_whole_and_shown_without_decimals(): void
     {

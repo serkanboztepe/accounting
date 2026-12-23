@@ -18,6 +18,7 @@ use App\Support\Forms\AgreementForm;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use App\Support\Forms\TradeLines;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 
@@ -67,10 +68,16 @@ class SaleForm
                 // Yerler kutusu kapalı firmada sorulmaz (23.12 Boztepe Ticaret: satış ekranında 'Şube' çıkıyordu).
                 ->visible(fn () => (bool) \App\Support\Features::places()),
 
-            DatePicker::make('sale_date')
-                ->label('Satış Tarihi')
-                ->default(now())
-                ->required(),
+            // Tarih + indirim yan yana (23.12: pencere aşağı sarkmasın).
+            Grid::make(['default' => 1, 'md' => 2])
+                ->schema([
+                    DatePicker::make('sale_date')
+                        ->label('Satış Tarihi')
+                        ->default(now())
+                        ->required(),
+                    TradeLines::discountField()->helperText(null),
+                ])
+                ->columnSpanFull(),
 
             Repeater::make('lines')
                 ->label('Satış Kalemleri')
@@ -153,8 +160,6 @@ class SaleForm
                 ->live(debounce: 400)
                 ->helperText('Ürün seçmeden satış / toplu ciro.') : null,
 
-            TradeLines::discountField(),
-
             // Ürünlerin altında canlı toplam (kalemler + ürünsüz tutar − indirim).
             Text::make(fn (Get $get) => TradeLines::totalLine($get))
                 ->weight('bold')
@@ -163,7 +168,8 @@ class SaleForm
 
             Textarea::make('notes')
                 ->label('Not')
-                ->rows(2)
+                ->rows(1)
+                ->autosize()
                 ->columnSpanFull(),
         ]));
     }

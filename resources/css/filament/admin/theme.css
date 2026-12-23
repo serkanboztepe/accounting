@@ -135,3 +135,8 @@
     --dark-hover-bg: #0E8A5F !important;
     --dark-hover-text: #fff !important;
 }
+
+/* Sık girilen pencerelerde (Satış Yaptım) alanlar arası boşluk yarıya (23.12: pencere aşağı sarkıyordu). */
+.ha-dense-form .fi-sc.fi-sc-has-gap {
+    gap: 0.75rem;
+}

@@ -286,7 +286,8 @@ class EditParty extends EditRecord
     {
         return Action::make('newSale')
             ->modalHeading(fn (): string => 'Satış Yaptım · ' . $this->record->name . ' borçlanır')
-            ->modalWidth('4xl')
+            ->modalWidth('5xl')
+            ->extraModalWindowAttributes(['class' => 'ha-dense-form']) // alanlar arası boşluk az (23.12)
             ->modalSubmitActionLabel('Kaydet')
             ->schema(fn (): array => array_merge(
                 $this->withAgreementTabs(Agreement::DIRECTION_SALE, SaleForm::components(withParty: false, dehydrateLines: true, manualAmount: false), keep: ['sale_date']),
