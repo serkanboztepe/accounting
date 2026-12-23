@@ -1189,11 +1189,21 @@ class EditParty extends EditRecord
                     'notes'       => $entry->notes,
                     'due_date'    => $entry->due_date,
                     'type'        => $entry->type,
+                    'payment_type' => $entry->payment_type,
                     'agreement_choice' => $entry->spread ? AgreementPaymentChoice::ALL : ($entry->agreement_id ?? AgreementPaymentChoice::OTHER),
                 ];
             })
             ->schema(fn (array $arguments): array => [
                 ...$this->ledgerFormSchema(),
+                // Ödeme / tahsilatın yöntemi (23.12: düzenlemede görünmüyordu). Çekli satırda değişmez — çekler Çekler ekranından.
+                Select::make('payment_type')->label('Yöntem')
+                    ->options(fn (Get $get) => $get('payment_type') === 'check'
+                        ? ['check' => 'Çek']
+                        : ['cash' => 'Nakit', 'eft' => 'EFT', 'bank_transfer' => 'Havale', 'other' => 'Diğer'])
+                    ->disabled(fn (Get $get) => $get('payment_type') === 'check')
+                    ->dehydrated(fn (Get $get) => $get('payment_type') !== 'check')
+                    ->placeholder('Belirtilmemiş')
+                    ->visible(fn (Get $get) => in_array($get('type'), [PartyLedgerEntry::TYPE_PAYMENT, PartyLedgerEntry::TYPE_COLLECTION], true)),
                 $this->agreementChoiceField(fn (Get $get) => $get('type'), fn () => $this->ledgerEntryArg($arguments), spread: true),
             ])
             ->action(function (array $data, array $arguments): void {

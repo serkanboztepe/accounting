@@ -102,7 +102,10 @@ class PartyStatement
             $row = self::row(
                 $entry->entry_date,
                 $party->is_employee ? self::employeeLabel($entry) : $entry->typeLabel(),
-                trim(implode(' — ', array_filter([$entry->description, $checkNote]))) ?: null,
+                // Açıklamasız ödeme/tahsilatta "—" yerine yöntemi ("Nakit", "EFT") — 23.12 Boztepe Ticaret.
+                trim(implode(' — ', array_filter([$entry->description, $checkNote]))) ?: (
+                    in_array($entry->type, [PartyLedgerEntry::TYPE_PAYMENT, PartyLedgerEntry::TYPE_COLLECTION], true) && $entry->payment_type
+                        ? (\App\Models\ActivityLog::PAYMENT_TYPES[$entry->payment_type] ?? null) : null),
                 $isDebit ? $amount : 0.0,
                 $isDebit ? 0.0 : $amount,
                 $entry->project_id,
