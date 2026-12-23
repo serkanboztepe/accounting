@@ -117,7 +117,8 @@ class TradeLines
      * Klavyeyle satır gezme (23.12): miktar / fiyat / tutar kutusunda ↓ alttaki satırın aynı kutusuna, son satırda yeni ürün
      * satırı açıp ürün seçimine; ↑ üstteki satıra. Satırdaki sil (çöp) düğmesinde de aynı. ← / → Tab gibi kutudan kutuya
      * (ürün · miktar · birim fiyat · tutar · sil; satır sonunda sonraki satıra) — yazı kutusunda yalnız imleç baştayken ←,
-     * sondayken → geçer, yoksa imleç yazı içinde gezer (23.12). Ürünü seçilmemiş (boş) satırda ↑ o satırı kaldırıp üste çıkar (yanlışlıkla
+     * sondayken → geçer, yoksa imleç yazı içinde gezer. Ürün kutusu kapalıyken ↑/↓ satır gezer (listeyi açmaz); liste ürün
+     * adı yazınca, Boşluk ya da Enter ile açılır — Enter pencereyi kaydetmez (23.12). Ürünü seçilmemiş (boş) satırda ↑ o satırı kaldırıp üste çıkar (yanlışlıkla
      * açılan satır). Ürün listesi açıkken oklar listenin kendisinindir (dokunulmaz). Yakalama aşamasında dinlenir: ürün
      * kutusunun kendi ok davranışından önce.
      */
@@ -129,7 +130,7 @@ class TradeLines
     private const NAV_JS = <<<'JS'
 (e => {
     const k = e.key;
-    if (! ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(k)) return;
+    if (! ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(k)) return;
     const t = e.target;
     const tr = t.closest && t.closest('tr');
     const rows = () => [...$el.querySelectorAll(':scope > table > tbody > tr')];
@@ -144,6 +145,13 @@ class TradeLines
     const after = (cond, then) => { const w = setInterval(() => { if (cond()) { clearInterval(w); setTimeout(then, 50); } }, 50); setTimeout(() => clearInterval(w), 4000); };
     const isInput = t instanceof HTMLInputElement, isButton = t instanceof HTMLButtonElement;
     if (! isInput && ! isButton) return;
+    const isPick = isButton && t.classList.contains('fi-select-input-btn');
+    if (k === 'Enter') {
+        if (! isPick) return;
+        e.preventDefault(); e.stopPropagation();
+        t.click();
+        return;
+    }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
         if (isInput) {
             let a = null, b = null;
@@ -168,11 +176,11 @@ class TradeLines
         after(() => rows().length < n, () => focusIn(rows()[i - 1], col));
         return;
     }
-    if (isButton && t.classList.contains('fi-select-input-btn')) return;
     if (isInput && t.type !== 'number' && t.inputMode !== 'decimal') return;
-    e.preventDefault();
+    e.preventDefault(); e.stopPropagation();
     if (k === 'ArrowUp') { focusIn(all[i - 1], col); return; }
     if (i < all.length - 1) { focusIn(all[i + 1], col); return; }
+    if (tr.querySelector('.fi-select-input-placeholder')) return; // boş satırın altına yeni boş satır açılmaz
     const add = $el.querySelector(':scope > .fi-fo-table-repeater-add button');
     if (! add) return;
     const n = all.length;
