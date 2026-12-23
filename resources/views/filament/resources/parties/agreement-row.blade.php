@@ -1,4 +1,4 @@
-{{-- Tek anlaşma: özet satırı (Anlaşılan · Gelen · Ödenen · Borç · Gelecek mal). Tıklayınca anlaşmanın sayfası açılır (04.12). --}}
+{{-- Tek anlaşma: özet satırı (Anlaşılan · Gelen/Teslim edilen · Ödenen/Tahsil edilen · Borç/Bakiye · Gelecek/Teslim edilecek — 23.12 yöne göre genel dil). Tıklayınca anlaşmanın sayfası açılır (04.12). --}}
 @php
     $agreement = $row['agreement'];
     $fmt = fn ($v) => \App\Support\Money::format((float) $v);

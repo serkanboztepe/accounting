@@ -303,7 +303,7 @@ class AgreementPaymentsTest extends TestCase
         $this->assertEqualsWithDelta(1535000, $t['total'], 0.01);
         $this->assertFalse($t['agreements_only']);
 
-        $this->page()->assertSeeInOrder(['Şu an ödenecek', '485.000,00', 'Yapılacak iş', '1.050.000,00', 'Toplam ödeyeceğimiz', '1.535.000,00', 'Anlaşılan']);
+        $this->page()->assertSeeInOrder(['Şu an ödenecek', '485.000,00', 'Gelecek', '1.050.000,00', 'Toplam ödeyeceğimiz', '1.535.000,00', 'Anlaşılan']);
     }
 
     public function test_totals_advance_and_mixed_directions_stay_separate(): void
@@ -337,7 +337,7 @@ class AgreementPaymentsTest extends TestCase
         $this->pay(9000, $bitti);
 
         $this->page()
-            ->assertSeeInOrder(['Anlaşılan', 'Gelen', 'Ödenen', 'Borç', 'Gelecek mal'])
+            ->assertSeeInOrder(['Anlaşılan', 'Gelen', 'Ödenen', 'Borç', 'Gelecek'])
             ->assertSeeInOrder(['Demir', '80.000,00', '32.000,00', '12.000,00', '20.000', '48.000,00'])
             ->assertDontSeeHtml('>anlaşma dışı</span>')   // 27.10: Diğer satırı kalktı
             ->assertSee('Arşiv (1)')

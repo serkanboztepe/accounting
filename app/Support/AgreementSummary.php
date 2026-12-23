@@ -149,7 +149,7 @@ final class AgreementSummary
         return $projectId ? 'p' . $projectId : 'none';
     }
 
-    /** Bakiye hücresi: alışta "55.000" / "15.000 alacaklısın", satışta "55.000 alacağın" / "15.000 borçlusun", sıfırsa "0 ✅". $lira: "55.000 ₺". */
+    /** Bakiye hücresi: alışta "55.000" / "15.000 alacaklısın", satışta "55.000 alacağımız" / "15.000 peşin" (müşteri ödedi, teslim bekliyor — 23.12), sıfırsa "0 ✅". $lira: "55.000 ₺". */
     public static function balanceText(float $balance, bool $sale, bool $lira = false): string
     {
         if (abs($balance) < 0.01) {
@@ -157,7 +157,7 @@ final class AgreementSummary
         }
         $amount = AgreementBalances::money($balance) . ($lira ? ' ₺' : '');
         if ($sale) {
-            return $amount . ($balance > 0 ? ' alacağın' : ' borçlusun');
+            return $amount . ($balance > 0 ? ' alacağımız' : ' peşin');
         }
 
         return $balance > 0 ? $amount : $amount . ' alacaklısın';

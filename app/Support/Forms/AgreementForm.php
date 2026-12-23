@@ -205,7 +205,7 @@ class AgreementForm
         return Section::make(($isSale ? '📤 ' : '📥 ') . $agreement->title
                 . ($agreement->project ? ' · ' . $agreement->project->name : '')
                 . ($agreement->agreement_date ? ' · ' . $agreement->agreement_date->format('d.m.Y') : ''))
-            ->description($remaining > 0.009 ? ($isSale ? 'Teslim edilecek ' : 'Gelecek mal ') . Money::format($remaining) . ' ₺' : null)
+            ->description($remaining > 0.009 ? ($isSale ? 'Teslim edilecek ' : 'Gelecek ') . Money::format($remaining) . ' ₺' : null)
             ->compact()
             ->schema([
                 Repeater::make($key)

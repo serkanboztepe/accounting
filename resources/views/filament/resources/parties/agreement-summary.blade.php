@@ -64,7 +64,7 @@
             </div>
             @if ($agreed > 0)
                 <div class="flex justify-between gap-4 py-2">
-                    <dt class="text-gray-500 dark:text-gray-400">{{ $isSale ? 'Teslim edilecek' : 'Gelecek mal' }}</dt>
+                    <dt class="text-gray-500 dark:text-gray-400">{{ $isSale ? 'Teslim edilecek' : 'Gelecek' }}</dt>
                     <dd class="tabular-nums text-gray-950 dark:text-white">{{ $remaining > 0 ? $fmt($remaining) : '—' }}</dd>
                 </div>
             @endif
@@ -89,7 +89,7 @@
         @endif
 
         <section>
-            <h3 class="text-sm font-medium text-gray-950 dark:text-white">{{ $isSale ? 'Teslimatlar' : 'Gelen mallar' }} ({{ $deliveries->count() }})</h3>
+            <h3 class="text-sm font-medium text-gray-950 dark:text-white">{{ $isSale ? 'Teslimatlar' : 'Gelenler' }} ({{ $deliveries->count() }})</h3>
             <table class="mt-2 w-full text-xs">
                 @if ($deliveries->isNotEmpty())
                     <thead>

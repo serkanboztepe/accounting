@@ -3,11 +3,18 @@
      27.10: "Diğer alışlar" satırı kalktı (kullanıcı: anlaşma dışı ekstrede zaten görünüyor; ekstrenin Anlaşma süzgecinde "Diğer"). --}}
 @php
     $fmt = fn ($v) => \App\Support\Money::format((float) $v);
+    // Yazılar yöne göre, her sektöre uyan genel dil (23.12): satış = teslim edilen / tahsil edilen, alış = gelen / ödenen; "iş" / "mal" yok.
+    $dirs = collect(array_merge($agreements['active'], $agreements['archived']))->map(fn ($r) => $r['agreement']->direction)->unique();
+    $headSale = $dirs->all() === [\App\Models\Agreement::DIRECTION_SALE];
+    $headMixed = $dirs->count() > 1;
+    $head = fn (string $purchase, string $sale) => $headMixed ? $purchase . ' / ' . mb_strtolower($sale) : ($headSale ? $sale : $purchase);
+    $desc = $headMixed ? 'alış gelince Alım Yaptım, satış teslim edilince Satış Yaptım penceresinin üstünden işaretlenir'
+        : ($headSale ? 'teslim edince Satış Yaptım penceresinin üstünden işaretlenir' : 'gelince Alım Yaptım penceresinin üstünden işaretlenir');
 @endphp
 
 <x-filament::section
     heading="Anlaşmalar"
-    :description="count($agreements['active']) . ' anlaşma · mal/iş gelince Alım Yaptım (satışta Satış Yaptım) penceresinin üstünden işaretlenir'"
+    :description="count($agreements['active']) . ' anlaşma · ' . $desc"
     compact
 >
     {{-- Üç kutu (12.11): şu an ödenecek · yapılacak iş · toplam — AgreementBalances::totals. Tek yönlü caride ilk kutu
@@ -16,11 +23,12 @@
         @php
             $sale = $direction === \App\Models\Agreement::DIRECTION_SALE;
             $boxes = [
-                [$t['now'] < -0.009 ? ($sale ? 'Avans aldık' : 'Avans verdik') : ($sale ? 'Şu an alacağımız' : 'Şu an ödenecek'),
-                    abs($t['now']), $t['now'] < -0.009 ? ($sale ? 'yapılan işten fazla alınan' : 'yapılan işten fazla ödenen') : 'yapılan iş − ' . ($sale ? 'alınan' : 'ödenen')],
-                ['Yapılacak iş', $t['remaining'], 'anlaşmada olup henüz gelmeyen'],
+                [$t['now'] < -0.009 ? ($sale ? 'Peşin alınan' : 'Avans verdik') : ($sale ? 'Şu an alacağımız' : 'Şu an ödenecek'),
+                    abs($t['now']), $t['now'] < -0.009 ? ($sale ? 'teslim edilenden fazla tahsil edilen' : 'gelenden fazla ödenen')
+                        : ($sale ? 'teslim edilen − tahsil edilen' : 'gelen − ödenen')],
+                [$sale ? 'Teslim edilecek' : 'Gelecek', $t['remaining'], $sale ? 'anlaşmada olup henüz teslim edilmeyen' : 'anlaşmada olup henüz gelmeyen'],
                 [$t['total'] < -0.009 ? ($sale ? 'Fazla aldığımız' : 'Fazla ödediğimiz') : ($sale ? 'Toplam alacağımız' : 'Toplam ödeyeceğimiz'),
-                    abs($t['total']), 'şu an + yapılacak iş'],
+                    abs($t['total']), $sale ? 'şu an + teslim edilecek' : 'şu an + gelecek'],
             ];
         @endphp
         @if ($t['agreements_only'])
@@ -43,10 +51,10 @@
                 <tr class="border-b border-gray-200 text-left text-xs text-gray-500 dark:border-white/10 dark:text-gray-400">
                     <th class="py-2 pr-3 font-medium">Anlaşma</th>
                     <th class="py-2 pr-3 text-right font-medium">Anlaşılan</th>
-                    <th class="py-2 pr-3 text-right font-medium">Gelen</th>
-                    <th class="py-2 pr-3 text-right font-medium">Ödenen</th>
-                    <th class="py-2 pr-3 text-right font-medium">Borç</th>
-                    <th class="py-2 text-right font-medium">Gelecek mal</th>
+                    <th class="py-2 pr-3 text-right font-medium">{{ $head('Gelen', 'Teslim edilen') }}</th>
+                    <th class="py-2 pr-3 text-right font-medium">{{ $head('Ödenen', 'Tahsil edilen') }}</th>
+                    <th class="py-2 pr-3 text-right font-medium">{{ $head('Borç', 'Bakiye') }}</th>
+                    <th class="py-2 text-right font-medium">{{ $head('Gelecek', 'Teslim edilecek') }}</th>
                 </tr>
             </thead>
             @foreach ($agreements['active'] as $row)

@@ -150,6 +150,23 @@ class SpecialPriceTest extends TestCase
         $this->assertSame(0, Agreement::where('party_id', $this->party->id)->count());
     }
 
+    /** 23.12: satış anlaşmasında yazılar yöne göre genel dil (iş/mal/avans yok). */
+    public function test_sale_agreement_box_uses_delivery_wording(): void
+    {
+        $a = \App\Support\AgreementDesk::create($this->party, ['direction' => Agreement::DIRECTION_SALE, 'title' => 'YEM',
+            'advance' => true, 'advance_amount' => '1.000,00', 'advance_payment_type' => 'cash',
+            'lines' => [['product_id' => $this->barley->id, 'quantity' => 100, 'unit_price' => '10,00']]]);
+        $this->assertNotNull($a);
+
+        $html = $this->page($this->party)->html();
+        foreach (['Peşin alınan', 'Teslim edilecek', 'Teslim edilen', 'Tahsil edilen', '1.000 peşin', 'teslim edince Satış Yaptım'] as $text) {
+            $this->assertStringContainsString($text, $html, $text);
+        }
+        foreach (['Avans aldık', 'Yapılacak iş', 'Gelecek mal', 'borçlusun', 'mal/iş gelince'] as $text) {
+            $this->assertStringNotContainsString($text, $html, $text);
+        }
+    }
+
     public function test_whatsapp_sale_uses_the_special_price(): void
     {
         SpecialPrices::set($this->party, $this->barley->id, '16,50');

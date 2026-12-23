@@ -465,9 +465,9 @@ class AgreementsTest extends TestCase
         $page->mountAction('newLedgerEntry', ['type' => 'alis'])
             ->assertMountedActionModalSee('📥 Banyo Grubu')
             ->assertMountedActionModalSee('01.04.2026')
-            ->assertMountedActionModalSee('Gelecek mal 20.480,00 ₺')
+            ->assertMountedActionModalSee('Gelecek 20.480,00 ₺')
             ->assertMountedActionModalSee('📥 Granit Grubu')
-            ->assertMountedActionModalSee('Gelecek mal 240.250,00 ₺')
+            ->assertMountedActionModalSee('Gelecek 240.250,00 ₺')
             ->assertMountedActionModalDontSee('Grup Yapıştırıcı B · Granit Grubu');
         $data = $page->instance()->mountedActions[0]['data']['agreement_lines'];
         $this->assertSame(['a' . $banyo->id, 'a' . $granit->id], array_keys($data));

@@ -86,7 +86,7 @@ class AgreementPageTest extends TestCase
 
         $page->assertOk()
             ->assertSee('Kalemler')->assertSee('Sayfa Testi Apartman Kapısı')->assertSee('Fiyatı düzelt')
-            ->assertSee('Gelen mallar (6)')->assertSee('Ödemeler (1)')->assertSee('Sayfa testi EFT')
+            ->assertSee('Gelenler (6)')->assertSee('Ödemeler (1)')->assertSee('Sayfa testi EFT')
             ->assertSee('279.999,99');
 
         $page->callAction('fixAgreementPrice', ['unit_price' => '50.000,00', 'scope' => 'all'], ['item' => $a->items[1]->id]);
