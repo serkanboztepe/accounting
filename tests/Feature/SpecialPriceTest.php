@@ -86,6 +86,24 @@ class SpecialPriceTest extends TestCase
         $sale($this->other)->assertSet('mountedActions.0.data.lines.x.unit_price', '17,00');
     }
 
+    /** 23.12 canlı: satış "Anlaşmadan" sekmesinden yapılınca kutular geri gelmişti. Sekme fiyat sözünü göstermez; bağlı satış olsa da tek satır kalır. */
+    public function test_agreement_tab_hides_price_only_deal_and_a_linked_sale_keeps_it_one_line(): void
+    {
+        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
+            ->mountAction('newSale')
+            ->assertMountedActionModalDontSee('Anlaşmadan');
+
+        // Eski yoldan bağlanmış satış (canlıdaki Satış #3 gibi): kalem anlaşma kalemine bağlı.
+        $sale = Sale::create(['party_id' => $this->party->id, 'sale_date' => now()]);
+        $sale->rebuildFromLines([['product_id' => $this->barley->id, 'quantity' => 500, 'unit_price' => '16,50',
+            'agreement_item_id' => $this->deal->items()->value('id')]]);
+        $this->assertTrue(AgreementPrices::isPriceOnly($this->deal->fresh()));
+
+        $html = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])->html();
+        $this->assertStringContainsString('🏷️ Özel fiyatlar', $html);
+        $this->assertStringNotContainsString('Yapılacak iş', $html);
+    }
+
     public function test_price_only_agreement_is_not_offered_for_payments(): void
     {
         $this->assertSame([], AgreementBalances::choices($this->party, PartyLedgerEntry::TYPE_COLLECTION));

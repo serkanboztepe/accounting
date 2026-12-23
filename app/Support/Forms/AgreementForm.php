@@ -133,7 +133,10 @@ class AgreementForm
     public static function withAgreementTabs(array $components, string $direction, ?Party $party, array $keep = [],
         ?\Illuminate\Support\Collection $items = null, bool $projectField = true): array
     {
-        $items ??= $party && \App\Support\Features::agreements() ? AgreementDesk::openItems($party, $direction) : collect();
+        // Yalnız fiyat sözü (özel fiyat) "Anlaşmadan" sekmesinde çıkmaz — fiyatı normal satırda kendiliğinden gelir (23.12).
+        $items ??= $party && \App\Support\Features::agreements()
+            ? AgreementDesk::openItems($party, $direction)->reject(fn ($i) => \App\Support\AgreementPrices::isPriceOnly($i->agreement))->values()
+            : collect();
         if ($items->isEmpty()) {
             return $components;
         }

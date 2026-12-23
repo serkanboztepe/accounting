@@ -42,17 +42,20 @@ final class AgreementPrices
     }
 
     /**
-     * Yalnız fiyat sözü olan anlaşma: açık, tüm kalemleri miktarsız fiyat, bütçe yok, teslimat ve bağlı ödeme yok.
-     * Cari sayfasında büyük anlaşma kutusunda değil "Özel fiyatlar" satırında görünür; ödemede "Hangisi için?" listesine girmez.
+     * Yalnız fiyat sözü olan SATIŞ anlaşması: açık, tüm kalemleri miktarsız fiyat, bütçe yok, bağlı ödeme yok. Bu fiyattan satış
+     * yapılmış olabilir (eski "Anlaşmadan" teslimi dahil — 23.12 Boztepe) — yine fiyat sözüdür. Cari sayfasında büyük anlaşma
+     * kutusunda değil "Özel fiyatlar" satırında; ödemede "Hangisi için?" ve satış penceresinin "Anlaşmadan" sekmesinde çıkmaz.
+     * Alış yönü (inşaat fiyat listeleri: teslim + ödeme) eskisi gibi anlaşmadır.
      */
     public static function isPriceOnly(Agreement $agreement): bool
     {
         $agreement->loadForCard();
 
-        return $agreement->status === Agreement::STATUS_OPEN
+        return $agreement->direction === Agreement::DIRECTION_SALE
+            && $agreement->status === Agreement::STATUS_OPEN
             && (float) ($agreement->budget ?? 0) <= 0
             && $agreement->items->isNotEmpty()
-            && $agreement->items->every(fn (AgreementItem $i) => $i->isList() && $i->product_id && $i->movements->isEmpty())
+            && $agreement->items->every(fn (AgreementItem $i) => $i->isList() && $i->product_id)
             && ! $agreement->ledgerEntries()->exists();
     }
 }

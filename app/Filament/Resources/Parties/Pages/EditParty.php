@@ -768,6 +768,11 @@ class EditParty extends EditRecord
         // Yalnız fiyat sözü (miktar / para yok) büyük kutuda değil "Özel fiyatlar" satırında (23.12 Boztepe Ticaret).
         [$priceOnly, $rows] = collect($data['rows'])->partition(fn ($r) => \App\Support\AgreementPrices::isPriceOnly($r['agreement']));
         $data['rows'] = $rows->values()->all();
+        // Fiyat sözünden yapılan satışlar kutularda "anlaşma dışı" sayılır (bakiye kaybolmasın).
+        foreach ($priceOnly as $r) {
+            $data['other'][Agreement::DIRECTION_SALE] += $r['balance'];
+            $data['other'][Agreement::DIRECTION_PURCHASE] -= $r['balance'];
+        }
 
         return [
             'active'   => $rows->reject(fn ($r) => $r['archived'])->values()->all(),
