@@ -43,7 +43,7 @@ final class OperationAdapter
 
     /** Bu türlerde ajanın doldurabildiği eski şema alanları (tanımları ExpenseExtractor şemasından aynen alınır). */
     public const EXTENDED_FIELDS = [
-        'items', 'cash_amount', 'card_amount', 'sale_paid_said', 'product_id', 'product_name', 'unit', 'counted_quantity', 'stock_items',
+        'items', 'cash_amount', 'card_amount', 'discount', 'sale_paid_said', 'product_id', 'product_name', 'unit', 'counted_quantity', 'stock_items',
         'daily_usage', 'reorder_level', 'purchase_price', 'salary_amount', 'salary_day', 'salary_deduction', 'first_salary', 'first_salary_amount',
         'is_staff', 'month', 'event_date', 'event_time', 'lead_minutes', 'is_alarm', 'notify_time', 'updates_reminder_id', 'repeat',
         'recurring_frequency', 'recurring_day', 'recurring_time', 'recurring_start',

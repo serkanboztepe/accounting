@@ -67,6 +67,16 @@
                 @endforeach
             </tbody>
             <tfoot>
+                @if ((float) $sale->discount_amount > 0)
+                    <tr>
+                        <td colspan="3">Ara Toplam</td>
+                        <td class="num">{{ \App\Support\Money::format((float) $sale->total_amount + (float) $sale->discount_amount) }} ₺</td>
+                    </tr>
+                    <tr>
+                        <td colspan="3">İndirim</td>
+                        <td class="num">−{{ \App\Support\Money::format((float) $sale->discount_amount) }} ₺</td>
+                    </tr>
+                @endif
                 <tr>
                     <td colspan="3">Satış Toplamı</td>
                     <td class="num">{{ \App\Support\Money::format((float) $sale->total_amount) }} ₺</td>

@@ -333,6 +333,7 @@ class EditParty extends EditRecord
                     'sale_date'     => $data['sale_date'],
                     // Ürünsüz tutar alanı yalnız Satışlar tezgahı açık firmada var; diğerlerinde boş.
                     'manual_amount' => $data['manual_amount'] ?? null,
+                    'discount_amount' => $data['discount_amount'] ?? null,
                     'notes'         => $data['notes'] ?? null,
                 ]);
 
@@ -1133,6 +1134,7 @@ class EditParty extends EditRecord
                     'project_id'    => $sale->project_id,
                     'sale_date'     => $sale->sale_date,
                     'manual_amount' => $sale->manual_amount,
+                    'discount_amount' => $sale->discount_amount,
                     'notes'         => $sale->notes,
                     'lines'      => $sale->lines()->orderBy('id')->get()->map(fn ($m) => [
                         'product_id' => $m->product_id,
@@ -1162,6 +1164,7 @@ class EditParty extends EditRecord
                     'sale_date'  => $data['sale_date'],
                     'notes'      => $data['notes'] ?? null,
                     ...(array_key_exists('manual_amount', $data) ? ['manual_amount' => $data['manual_amount']] : []),
+                    'discount_amount' => $data['discount_amount'] ?? null,
                 ]);
 
                 $sale->rebuildFromLines($data['lines'] ?? []);

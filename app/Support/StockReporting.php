@@ -67,16 +67,24 @@ class StockReporting
             ? Project::pluck('name', 'id')
             : Party::pluck('name', 'id');
 
-        return $rows->map(function ($r) use ($names) {
+        // Toplama indirim (23.12): brüt satır toplamından düşer. Yalnız ürünsüz tutarı olmayan satışlar — ürünsüz tutar zaten
+        // bu raporun brütünde yok; onun indirimini düşmek neti olduğundan az gösterirdi.
+        $discounts = \App\Models\Sale::query()->where('discount_amount', '>', 0)
+            ->where(fn ($q) => $q->whereNull('manual_amount')->orWhere('manual_amount', 0))
+            ->selectRaw("$col AS gid, SUM(discount_amount) AS disc")->groupBy($col)->pluck('disc', 'gid');
+
+        return $rows->map(function ($r) use ($names, $discounts) {
             $gross = (float) $r->gross;
             $ret   = (float) $r->ret;
+            $disc  = (float) ($discounts[$r->gid ?? ''] ?? 0);
 
             return [
                 'id'    => $r->gid,
                 'name'  => $r->gid ? ($names[$r->gid] ?? '—') : 'Belirtilmemiş',
                 'gross' => $gross,
+                'disc'  => $disc,
                 'ret'   => $ret,
-                'net'   => $gross - $ret,
+                'net'   => $gross - $disc - $ret,
             ];
         })
             ->sortByDesc('net')

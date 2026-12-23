@@ -184,6 +184,18 @@ class TradeDraft
         }
         $d['payment_type'] = null;
 
+        // Toplama indirim (23.12): yalnız kalemli satışta ve tüm kalem tutarları belliyse; toplam = kalemler − indirim.
+        $discount = (float) ($d['discount'] ?? 0);
+        $items = (array) ($d['items'] ?? []);
+        $priced = $items !== [] && ! collect($items)->contains(fn ($i) => ($i['amount'] ?? null) === null);
+        if ($discount > 0 && $priced) {
+            $sum = round(array_sum(array_map(fn ($i) => (float) $i['amount'], $items)), 2);
+            $d['discount'] = min($discount, $sum);
+            $d['amount'] = round($sum - $d['discount'], 2);
+        } elseif ($discount > 0 && $items === []) {
+            $d['discount'] = null; // ürünsüz ciroda indirim yok — söylenen tutar zaten net
+        }
+
         return $d;
     }
 
@@ -469,6 +481,9 @@ class TradeDraft
             ? '🧾 *Peşin satış — kontrol et:*'
             : '🧾 *Veresiye satış* → ' . ($party ? $name : $name . ' (yeni kişi)');
         $lines = array_merge($lines, self::itemLines($d, 'out'));
+        if (($off = (float) ($d['discount'] ?? 0)) > 0) {
+            $lines[] = '• İndirim: −' . Money::format($off) . ' ₺';
+        }
         $lines[] = '• Toplam: ' . Money::format((float) $d['amount']) . ' ₺';
         if (! empty($d['paid'])) {
             $cash = (float) ($d['cash_amount'] ?? 0);
@@ -727,6 +742,7 @@ class TradeDraft
             'sale_date' => $d['date'] ?? now()->toDateString(),
             'lines' => $lines,
             'manual_amount' => $manual > 0 ? $manual : null,
+            'discount_amount' => (float) ($d['discount'] ?? 0) > 0 ? (float) $d['discount'] : null,
             'payment' => $cash > 0 && $card > 0 ? 'mixed' : ($card > 0 ? 'card' : 'cash'),
             'cash_part' => $cash,
             'notes' => trim((! $party && $lines === [] ? self::tillTitle($d) : ($d['description'] ?? '')) . ' (WhatsApp)'),
@@ -1031,7 +1047,8 @@ class TradeDraft
     private static function splitLines(array $d): array
     {
         $lines = [];
-        $manual = (float) ($d['amount'] ?? 0);
+        // Toplam indirimden sonraki tutar; kalemlerle karşılaştırırken indirim geri eklenir (yoksa indirim "ürünsüz tutar" sanılmaz).
+        $manual = (float) ($d['amount'] ?? 0) + (float) ($d['discount'] ?? 0);
         foreach ($d['items'] ?? [] as $item) {
             if (! empty($item['product_id']) && (float) ($item['quantity'] ?? 0) > 0) {
                 $lines[] = [

@@ -23,6 +23,7 @@ class TradeDesk
         $isCash = ($data['mode'] ?? 'cash') === 'cash';
         $partyId = $isCash ? null : ($data['party_id'] ?? null);
         $manual = Money::parse($data['manual_amount'] ?? null);
+        $discount = Money::parse($data['discount_amount'] ?? null);
 
         if (! $isCash && ! $partyId) {
             throw ValidationException::withMessages(['party_id' => 'Veresiye satışta kişi / firma seçilmeli.']);
@@ -31,12 +32,18 @@ class TradeDesk
             throw ValidationException::withMessages(['manual_amount' => 'Ürün ekle ya da ürünsüz tutar yaz.']);
         }
 
-        return DB::transaction(function () use ($data, $partyId, $manual, $isCash) {
+        $subtotal = Forms\TradeLines::total($data['lines'] ?? [], $manual);
+        if ($discount > 0 && $discount - $subtotal >= 0.005) {
+            throw ValidationException::withMessages(['discount_amount' => 'İndirim toplamdan (' . Money::format($subtotal) . ' ₺) büyük olamaz.']);
+        }
+
+        return DB::transaction(function () use ($data, $partyId, $manual, $discount, $isCash) {
             $sale = Sale::create([
                 'party_id'      => $partyId,
                 'project_id'    => $data['project_id'] ?? null,
                 'sale_date'     => $data['sale_date'] ?? now()->toDateString(),
                 'manual_amount' => $manual > 0 ? $manual : null,
+                'discount_amount' => $discount > 0 ? $discount : null,
                 'notes'         => $data['notes'] ?? null,
             ]);
 

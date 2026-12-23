@@ -147,8 +147,10 @@ class SaleForm
                 ->live(debounce: 400)
                 ->helperText('Ürün seçmeden satış / toplu ciro.') : null,
 
-            // Ürünlerin altında canlı toplam (kalemler + ürünsüz tutar).
-            Text::make(fn (Get $get) => 'Toplam: ' . Money::format(TradeLines::total($get('lines'), $get('manual_amount'))) . ' ₺')
+            TradeLines::discountField(),
+
+            // Ürünlerin altında canlı toplam (kalemler + ürünsüz tutar − indirim).
+            Text::make(fn (Get $get) => TradeLines::totalLine($get))
                 ->weight('bold')
                 ->size('lg')
                 ->columnSpanFull(),

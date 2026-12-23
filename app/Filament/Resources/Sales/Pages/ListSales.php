@@ -82,6 +82,7 @@ class ListSales extends ListRecords
             'project_id'    => $keep['project_id'] ?? null,
             'lines'         => [],
             'manual_amount' => null,
+            'discount_amount' => null,
             'cash_part'     => null,
             'notes'         => null,
         ];
@@ -151,7 +152,9 @@ class ListSales extends ListRecords
                     ->maxLength(255)
                     ->columnSpan(['default' => 1, 'md' => 2]),
 
-                Text::make(fn (Get $get) => 'Toplam: ' . Money::format(TradeLines::total($get('lines'), $get('manual_amount'))) . ' ₺')
+                TradeLines::discountField(),
+
+                Text::make(fn (Get $get) => TradeLines::totalLine($get))
                     ->weight('bold')
                     ->size('lg')
                     ->columnSpan(['default' => 1, 'md' => 2]),

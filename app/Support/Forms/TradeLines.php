@@ -106,7 +106,36 @@ class TradeLines
         ])->getKey();
     }
 
-    /** Kalemler + ürünsüz tutar = toplam (formdaki canlı toplam için). */
+    /** Satışta toplama indirim (23.12): tutar olarak; ara toplamdan büyük olamaz. Satır fiyatları değişmez. */
+    public static function discountField(): TextInput
+    {
+        return MoneyInput::make('discount_amount', 'İndirim')
+            ->required(false)
+            ->live(debounce: 400)
+            ->helperText('Toplamdan düşülür (ör. 500 ₺ indirim yaptım).')
+            ->rule(fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                $discount = Money::parse($value);
+                $subtotal = self::total($get('lines'), $get('manual_amount'));
+                if ($discount > 0 && $discount - $subtotal >= 0.005) {
+                    $fail('İndirim toplamdan (' . Money::format($subtotal) . ' ₺) büyük olamaz.');
+                }
+            });
+    }
+
+    /** Ürünlerin altındaki canlı toplam: indirim varsa "Ara toplam · İndirim · Toplam". */
+    public static function totalLine(Get $get): string
+    {
+        $subtotal = self::total($get('lines'), $get('manual_amount'));
+        $discount = min(max(0.0, (float) Money::parse($get('discount_amount'))), $subtotal);
+        if ($discount <= 0) {
+            return 'Toplam: ' . Money::format($subtotal) . ' ₺';
+        }
+
+        return 'Ara toplam: ' . Money::format($subtotal) . ' ₺ · İndirim: −' . Money::format($discount) . ' ₺ · Toplam: '
+            . Money::format(round($subtotal - $discount, 2)) . ' ₺';
+    }
+
+    /** Kalemler + ürünsüz tutar = toplam (formdaki canlı toplam için; indirimden önce). */
     public static function total(?array $lines, mixed $manual): float
     {
         $sum = 0.0;

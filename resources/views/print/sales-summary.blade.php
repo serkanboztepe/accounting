@@ -43,6 +43,9 @@
                 <tr>
                     <th>{{ $groupLabel }}</th>
                     <th class="num">Brüt Satış</th>
+                    @if (collect($rows)->sum('disc') > 0)
+                        <th class="num">İndirim</th>
+                    @endif
                     <th class="num">İade</th>
                     <th class="num">Net</th>
                 </tr>
@@ -52,17 +55,20 @@
                     <tr>
                         <td>{{ $r['name'] }}</td>
                         <td class="num">{{ \App\Support\Money::format($r['gross']) }}</td>
+                        @if (collect($rows)->sum('disc') > 0)
+                            <td class="num">{{ \App\Support\Money::format($r['disc']) }}</td>
+                        @endif
                         <td class="num">{{ \App\Support\Money::format($r['ret']) }}</td>
                         <td class="num">{{ \App\Support\Money::format($r['net']) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="4" style="text-align:center;color:#888">Satış yok.</td></tr>
+                    <tr><td colspan="{{ collect($rows)->sum('disc') > 0 ? 5 : 4 }}" style="text-align:center;color:#888">Satış yok.</td></tr>
                 @endforelse
             </tbody>
             <tfoot>
                 <tr>
                     <td>Toplam Net</td>
-                    <td colspan="2"></td>
+                    <td colspan="{{ collect($rows)->sum('disc') > 0 ? 3 : 2 }}"></td>
                     <td class="num">{{ \App\Support\Money::format(collect($rows)->sum('net')) }}</td>
                 </tr>
             </tfoot>

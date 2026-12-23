@@ -257,6 +257,8 @@ class PartyStatement
             'purchase_id' => \App\Models\Purchase::whereIn('id', $ids['purchase_id'] ?? [])->where('manual_amount', '>', 0)->pluck('manual_amount', 'id'),
             'sale_id'     => \App\Models\Sale::whereIn('id', $ids['sale_id'] ?? [])->where('manual_amount', '>', 0)->pluck('manual_amount', 'id'),
         ];
+        // Satışta toplama indirim (23.12): satırların altında ayrı satır, satır toplamı ile belge tutarı tutsun.
+        $discounts = \App\Models\Sale::whereIn('id', $ids['sale_id'] ?? [])->where('discount_amount', '>', 0)->pluck('discount_amount', 'id');
 
         foreach ($rows as &$r) {
             $doc = $r['document'] ?? null;
@@ -266,6 +268,9 @@ class PartyStatement
             $r['lines'] = $lines[$doc[0]][$doc[1]];
             if (($extra = $manual[$doc[0]][$doc[1]] ?? null) && ($agreement === null || $agreement === '' || $agreement === 'other')) {
                 $r['lines'][] = 'Ürünsüz tutar = ' . Money::format((float) $extra) . ' ₺';
+            }
+            if ($doc[0] === 'sale_id' && ($off = $discounts[$doc[1]] ?? null) && ($agreement === null || $agreement === '' || $agreement === 'other')) {
+                $r['lines'][] = 'İndirim = −' . Money::format((float) $off) . ' ₺';
             }
         }
         unset($r);

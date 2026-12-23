@@ -111,6 +111,7 @@ class Sale extends Model
         'sale_date',
         'total_amount',
         'manual_amount',
+        'discount_amount',
         'cash_amount',
         'bank_amount',
         'notes',
@@ -120,6 +121,7 @@ class Sale extends Model
         'sale_date'     => 'date',
         'total_amount'  => 'decimal:2',
         'manual_amount' => 'decimal:2',
+        'discount_amount' => 'decimal:2',
         'cash_amount'   => 'decimal:2',
         'bank_amount'   => 'decimal:2',
     ];
@@ -290,6 +292,13 @@ class Sale extends Model
 
         // Ürünsüz tutar (toplu ciro, lokantaya ekmek): kalemlere eklenir. Eski satışlarda boş → toplam aynı.
         $total += (float) ($this->manual_amount ?? 0);
+
+        // Toplama indirim (23.12): satırlar aynen kalır, toplam düşer. Toplamdan büyük indirim olmaz (formlar engeller; burada emniyet).
+        $discount = min(max(0.0, (float) ($this->discount_amount ?? 0)), $total);
+        if (abs($discount - (float) ($this->discount_amount ?? 0)) >= 0.005) {
+            $this->forceFill(['discount_amount' => $discount > 0 ? $discount : null]);
+        }
+        $total = round($total - $discount, 2);
 
         $this->forceFill(['total_amount' => $total])->saveQuietly();
 

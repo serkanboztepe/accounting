@@ -164,7 +164,7 @@ final class AgentToolbox
                 'kind' => ['type' => 'string', 'enum' => [...OperationAdapter::KINDS, ...OperationAdapter::EXTENDED_KINDS],
                     'description' => 'expense = kişisiz harcama (mazot, kira, fatura) · payment = kişiye verilen para · collection = kişiden alınan para · '
                         . 'sale = kişiye satılan iş/mal · purchase = kişiden alınan iş/mal · debt_note = eski/devreden borç ya da alacak (kayıtlarda yoktu) · '
-                        . 'trade_sale = ÜRÜNLER\'deki malın satışı ya da günün kasası/cirosu (items; kasa: cash_amount + card_amount, kişi yok) · '
+                        . 'trade_sale = ÜRÜNLER\'deki malın satışı ya da günün kasası/cirosu (items; kasa: cash_amount + card_amount, kişi yok; toplama indirim: discount) · '
                         . 'trade_purchase = ÜRÜNLER\'deki malın alışı, stoğa girer (items) · stock_count = sayım ("un 9 kaldı") · stock_setting = günlük kullanım / uyarı eşiği / alış fiyatı · '
                         . 'product_add = yeni ürün kartı · production = kendi ürettiğin mal stoğa girer · salary = personele maaş ödemesi ya da maaştan kesinti · '
                         . 'employee_setting = personel kaydı / maaşı / maaş günü · reminder = hatırlatma kur ya da değiştir · recurring_expense = düzenli gider (her gün/hafta/ay) · '
