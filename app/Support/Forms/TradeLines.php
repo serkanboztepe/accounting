@@ -80,11 +80,9 @@ class TradeLines
                     ->live(debounce: 400)
                     ->afterStateUpdated(fn (Get $get, Set $set) => self::recalc($get, $set)),
 
-                MoneyInput::make('unit_price', 'Birim fiyat')
-                    ->required(false)
-                    ->live(debounce: 400)
-                    ->helperText(fn (Get $get) => $direction === 'out' ? self::specialPriceHint($get('../../party_id'), $get('product_id'), $get('unit_price')) : null)
-                    ->afterStateUpdated(fn (Get $get, Set $set) => self::recalc($get, $set)),
+                $direction === 'out'
+                    ? self::specialPriceMark(self::unitPriceInput(), fn (Get $get) => $get('../../party_id'))
+                    : self::unitPriceInput(),
 
                 MoneyInput::make('amount', 'Tutar')
                     ->required(false)
@@ -274,15 +272,42 @@ JS;
         return false;
     }
 
-    /** Birim fiyatın altında "özel fiyat" notu: o kişiye söz verilen fiyat uygulanıyorsa (23.12). */
-    public static function specialPriceHint(mixed $partyId, mixed $productId, mixed $unitPrice): ?string
+    private static function unitPriceInput(): TextInput
     {
-        $special = \App\Support\SpecialPrices::price($partyId ? (int) $partyId : null, $productId);
-        if ($special === null) {
-            return null;
-        }
+        return MoneyInput::make('unit_price', 'Birim fiyat')
+            ->required(false)
+            ->live(debounce: 400)
+            ->afterStateUpdated(fn (Get $get, Set $set) => self::recalc($get, $set));
+    }
 
-        return abs(Money::parse($unitPrice) - $special) < 0.005 ? '🏷️ özel fiyat' : '🏷️ özel fiyatı ' . Money::format($special) . ' ₺';
+    /**
+     * Özel fiyat işareti birim fiyat kutusunun İÇİNDE (23.12: altta yazı satırı uzatıp tabloyu kaydırıyordu): ₺ yerine 🏷️ —
+     * fiyat özel fiyatsa yeşil, elle değiştirildiyse gri; üzerine gelince "Özel fiyat · karttaki 17,00 ₺".
+     * $partyId: (Get) => kişi id'si.
+     */
+    public static function specialPriceMark(TextInput $input, \Closure $partyId): TextInput
+    {
+        $state = function (Get $get) use ($partyId): ?array {
+            $special = \App\Support\SpecialPrices::price($partyId($get), $get('product_id'));
+
+            return $special === null ? null : [$special, abs(Money::parse($get('unit_price')) - $special) < 0.005];
+        };
+
+        return $input
+            ->prefix(fn (Get $get) => $state($get) ? null : '₺')
+            ->prefixIcon(fn (Get $get) => $state($get) ? 'heroicon-m-tag' : null)
+            ->prefixIconColor(fn (Get $get) => ($state($get)[1] ?? false) ? 'success' : 'gray')
+            ->extraFieldWrapperAttributes(function (Get $get) use ($state): array {
+                $mark = $state($get);
+                if ($mark === null) {
+                    return [];
+                }
+                [$special, $same] = $mark;
+                $card = Product::find($get('product_id'))?->default_price;
+                $cardText = $card !== null ? ' · karttaki ' . Money::format((float) $card) . ' ₺' : '';
+
+                return ['title' => ($same ? 'Özel fiyat' : 'Özel fiyatı ' . Money::format($special) . ' ₺') . $cardText];
+            });
     }
 
     /** Ürün kartındaki birim — satırda yalnız bilgi (değiştirilmez; 23.12 kullanıcı). */

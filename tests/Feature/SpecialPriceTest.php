@@ -86,7 +86,8 @@ class SpecialPriceTest extends TestCase
         $page = $sale($this->party);
         $page->assertSet('mountedActions.0.data.lines.x.unit_price', '16,50')
             ->assertSet('mountedActions.0.data.lines.x.amount', '8.250,00')
-            ->assertMountedActionModalSee('özel fiyat')
+            ->assertMountedActionModalSeeHtml('title="Özel fiyat · karttaki 17,00 ₺"')
+            ->assertMountedActionModalDontSee('🏷️ özel fiyat')
             ->assertMountedActionModalDontSee('Anlaşmadan');
         $page->callMountedAction()->assertHasNoActionErrors();
         $saleId = Sale::where('party_id', $this->party->id)->latest('id')->value('id');

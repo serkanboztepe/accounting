@@ -139,9 +139,8 @@ class SaleForm
                             }
                         }),
 
-                    MoneyInput::make('unit_price', 'Birim Fiyat')
+                    TradeLines::specialPriceMark(MoneyInput::make('unit_price', 'Birim Fiyat')
                         ->required(false)
-                        ->helperText(fn (Get $get) => TradeLines::specialPriceHint($partyId ?? $get('../../party_id'), $get('product_id'), $get('unit_price')))
                         ->live(debounce: 400)
                         ->afterStateUpdated(function (Get $get, Set $set, $state) {
                             $price = Money::parse($state);
@@ -149,7 +148,7 @@ class SaleForm
                             if ($price && $qty) {
                                 $set('amount', Money::format($qty * $price));
                             }
-                        }),
+                        }), fn (Get $get) => $partyId ?? $get('../../party_id')),
 
                     MoneyInput::make('amount', 'Tutar')
                         ->required(false)
