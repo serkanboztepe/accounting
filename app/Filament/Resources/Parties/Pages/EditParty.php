@@ -1030,9 +1030,11 @@ class EditParty extends EditRecord
     {
         return Action::make('deleteDocument')
             ->requiresConfirmation()
-            ->modalHeading(fn (array $arguments): string => ! empty($arguments['purchase']) ? 'Alışı sil' : 'Satışı sil')
-            ->modalDescription('Belge, kalemleri ve hesap kaydı silinir. Anlaşmadan geldiyse düşülen miktar anlaşmaya geri döner.')
-            ->modalSubmitActionLabel('Sil')
+            ->modalHeading(fn (array $arguments): string => ! empty($arguments['purchase']) ? 'Alışı sil' : 'Satışı iptal et · emin misin?')
+            ->modalDescription(fn (array $arguments): string => ! empty($arguments['purchase'])
+                ? 'Belge, kalemleri ve hesap kaydı silinir. Anlaşmadan geldiyse düşülen miktar anlaşmaya geri döner.'
+                : 'Satış, ürünleri ve hesap kaydı silinir; ürünler stoğa geri döner, kişinin borcu o kadar düşer. Anlaşmadan geldiyse miktar anlaşmaya geri döner.')
+            ->modalSubmitActionLabel(fn (array $arguments): string => ! empty($arguments['purchase']) ? 'Sil' : 'Evet, iptal et')
             ->color('danger')
             ->action(function (array $arguments): void {
                 $doc = ! empty($arguments['purchase']) ? Purchase::find($arguments['purchase']) : Sale::find($arguments['sale'] ?? null);
@@ -1209,7 +1211,7 @@ class EditParty extends EditRecord
                     Notification::make()
                         ->danger()
                         ->title('Bu satışın iadesi var')
-                        ->body('Önce iadeyi geri alın (Satışı Aç → geçmiş iadeler), sonra düzenleyin.')
+                        ->body('Önce hesap dökümündeki iade satırında "Geri Al" deyin, sonra düzenleyin.')
                         ->send();
 
                     return;
@@ -1224,7 +1226,12 @@ class EditParty extends EditRecord
                 ]);
 
                 $sale->rebuildFromLines($data['lines'] ?? []);
-            });
+            })
+            // Satışı iptal et (23.12): pencere içinde, onay sorar (deleteDocument) — eskiden "Aç" → Satışlar sayfasına gitmek gerekiyordu.
+            ->extraModalFooterActions(fn (Action $action): array => [
+                Action::make('cancelSale')->label('Satışı iptal et')->color('danger')
+                    ->action(fn () => $this->replaceMountedAction('deleteDocument', ['sale' => $action->getArguments()['sale'] ?? null])),
+            ]);
     }
 
     /** Ekstre satırına tıklayınca: düzenle (Sil butonu pencere içinde). */

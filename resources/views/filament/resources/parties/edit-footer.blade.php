@@ -208,6 +208,10 @@
                                 {{-- Alış satırı: tıklayınca düzenleme penceresi (proje, kalemler, Sil) — kullanıcı 22.10. --}}
                                 wire:click="mountAction('editPurchase', { purchase: {{ $r['purchase_id'] }} })"
                                 class="cursor-pointer transition hover:bg-gray-50 dark:hover:bg-white/5"
+                            @elseif (! empty($r['sale_id']) && ! ($r['sale_has_returns'] ?? false))
+                                {{-- Satış satırı: tıklayınca düzenleme penceresi (kalemler, indirim, "Satışı iptal et") — 23.12, Düzenle/Aç yazıları kalktı. --}}
+                                wire:click="mountAction('editSale', { sale: {{ $r['sale_id'] }} })"
+                                class="cursor-pointer transition hover:bg-gray-50 dark:hover:bg-white/5"
                             @endif
                         >
                             <td class="py-2 pr-3 whitespace-nowrap text-gray-500 dark:text-gray-400">{{ $r['date'] }}</td>
@@ -221,32 +225,9 @@
                                     <button type="button" class="ml-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400"
                                         wire:click.stop="mountAction('linkAgreement', { entry: {{ $r['entry_id'] }} })">Bağla</button>
                                 @endif
-                                @if (! empty($r['sale_id']))
-                                    <span class="ml-2 inline-flex gap-3 align-middle">
-                                        @if (! ($r['sale_has_returns'] ?? false))
-                                            <button type="button" class="text-xs text-gray-600 hover:underline dark:text-gray-300"
-                                                wire:click="mountAction('editSale', { sale: {{ $r['sale_id'] }} })">Düzenle</button>
-                                        @else
-                                            <span class="text-xs text-amber-600" title="İadesi var — düzenlemek için önce iadeyi geri alın">İadeli 🔒</span>
-                                        @endif
-                                        @if (\App\Filament\Resources\Sales\SaleResource::canAccess())
-                                            <a href="{{ \App\Filament\Resources\Sales\SaleResource::getUrl('edit', ['record' => $r['sale_id']]) }}"
-                                                class="text-xs text-primary-600 hover:underline">Aç</a>
-                                        @else
-                                            <button type="button" class="text-xs text-danger-600 hover:underline"
-                                                wire:click="mountAction('deleteDocument', { sale: {{ $r['sale_id'] }} })">Sil</button>
-                                        @endif
-                                    </span>
-                                @elseif (! empty($r['purchase_id']))
-                                    <span class="ml-2 inline-flex align-middle">
-                                        {{-- Alışlar ekranı yalnız stoklu pakette; kapalıysa "Aç" 403 veriyordu — satıra tıklamak düzenler. --}}
-                                        @if (\App\Filament\Resources\Purchases\PurchaseResource::canAccess())
-                                            <a href="{{ \App\Filament\Resources\Purchases\PurchaseResource::getUrl('edit', ['record' => $r['purchase_id']]) }}"
-                                                wire:click.stop class="text-xs text-primary-600 hover:underline">Aç</a>
-                                        @else
-                                            <span class="text-xs text-primary-600">Düzenle</span>
-                                        @endif
-                                    </span>
+                                @if (! empty($r['sale_id']) && ($r['sale_has_returns'] ?? false))
+                                    {{-- İadeli satış düzenlenemez / iptal edilemez: önce iade satırında "Geri Al". --}}
+                                    <span class="ml-2 text-xs text-amber-600">İadeli 🔒 önce iadeyi geri al</span>
                                 @elseif (! empty($r['sale_return_id']))
                                     <span class="ml-2 inline-flex align-middle">
                                         <button type="button" class="text-xs font-medium text-danger-600 hover:underline"
