@@ -76,10 +76,16 @@ class SaleForm
                 ->label('Satış Kalemleri')
                 ->dehydrated($dehydrateLines) // CreateRecord: false (afterCreate $this->data'dan okur) · Action: true ($data'ya girsin)
                 ->addActionLabel('Ürün Ekle')
-                // Ürün · miktar · birim fiyat · tutar tek satırda (23.12: tutar alta kayıyordu).
-                ->columns(5)
                 ->columnSpanFull()
                 ->live()
+                // Tablo görünümü: başlık bir kez, her ürün tek ince satır; sıralama yok (23.12: pencerede çok boşluk/kaydırma).
+                ->table([
+                    \Filament\Forms\Components\Repeater\TableColumn::make('Ürün')->width('40%'),
+                    \Filament\Forms\Components\Repeater\TableColumn::make('Miktar')->width('18%'),
+                    \Filament\Forms\Components\Repeater\TableColumn::make('Birim fiyat')->width('20%'),
+                    \Filament\Forms\Components\Repeater\TableColumn::make('Tutar')->width('22%'),
+                ])
+                ->reorderable(false)
                 // Satışlar tezgahı açıkken ürünsüz satış olabilir (toplu ciro).
                 // "Anlaşmadan" sekmesinde kalem işaretliyse (cari Satış Yaptım) kalemsiz de kaydedilir.
                 // Ürünsüz tutar alanı yoksa (kişi sayfası Satış Yaptım) en az bir kalem gerekir.

@@ -27,9 +27,15 @@ class TradeLines
             ->label('Ürünler')
             ->addActionLabel('Ürün ekle')
             ->defaultItems(0)
-            // Ürün · miktar · birim fiyat · tutar tek satırda (23.12: tutar alta kayıyordu).
-            ->columns(5)
             ->columnSpanFull()
+            // Tablo görünümü: başlık bir kez, her ürün tek ince satır; sıralama yok (23.12: pencerede çok boşluk/kaydırma).
+            ->table([
+                \Filament\Forms\Components\Repeater\TableColumn::make('Ürün')->width('40%'),
+                \Filament\Forms\Components\Repeater\TableColumn::make('Miktar')->width('18%'),
+                \Filament\Forms\Components\Repeater\TableColumn::make('Birim fiyat')->width('20%'),
+                \Filament\Forms\Components\Repeater\TableColumn::make('Tutar')->width('22%'),
+            ])
+            ->reorderable(false)
             ->live()
             ->schema([
                 Select::make('product_id')
