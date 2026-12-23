@@ -78,7 +78,8 @@ class TradeLines
 
                 MoneyInput::make('amount', 'Tutar')
                     ->required(false)
-                    ->live(debounce: 400),
+                    ->live(debounce: 400)
+                    ->afterStateUpdated(fn (Get $get, Set $set) => self::priceFromAmount($get, $set)),
             ]);
     }
 
@@ -136,6 +137,16 @@ class TradeLines
     public static function unitName(mixed $productId): ?string
     {
         return $productId ? (Product::with('unit')->find($productId)?->unit?->name ?: null) : null;
+    }
+
+    /** Tutar elle değişince birim fiyat = tutar ÷ miktar (23.12 kullanıcı). Tutar olduğu gibi kalır. */
+    public static function priceFromAmount(Get $get, Set $set): void
+    {
+        $amount = Money::parse($get('amount'));
+        $qty = (float) $get('quantity');
+        if ($amount && $qty > 0) {
+            $set('unit_price', Money::format(round($amount / $qty, 2)));
+        }
     }
 
     private static function recalc(Get $get, Set $set): void

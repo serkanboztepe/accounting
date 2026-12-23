@@ -136,7 +136,8 @@ class SaleForm
 
                     MoneyInput::make('amount', 'Tutar')
                         ->required(false)
-                        ->live(debounce: 400),
+                        ->live(debounce: 400)
+                        ->afterStateUpdated(fn (Get $get, Set $set) => TradeLines::priceFromAmount($get, $set)),
                 ]),
 
             // Kişi sayfasındaki yeni satışta yok (23.12 kullanıcı: gereksiz; panelden kullanan yoktu, Akkuş kasası WhatsApp'tan).
