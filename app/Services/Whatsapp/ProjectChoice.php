@@ -94,7 +94,7 @@ final class ProjectChoice
     /** Taslağa şube bilgisini yerleştir (mesajdan / tek şube / öneri / soru). */
     public static function prepare(array $d, string $phone): array
     {
-        unset($d['project_suggested'], $d['project_needed']);
+        unset($d['project_suggested'], $d['project_needed'], $d['project_from_product']);
         // Ürünlü (stoğa giren) alış hiç şubeye yazılmaz — mesajda şube adı geçse de (stok işletme geneli).
         if (($d['kind'] ?? null) === ExpenseExtractor::KIND_TRADE_PURCHASE && self::hasStockItem($d) && ! \App\Support\Features::placeCost()) {
             $d['project_id'] = $d['project_name'] = null;
@@ -120,6 +120,14 @@ final class ProjectChoice
         }
         if ($projects->count() === 1) {
             $d['project_id'] = $projects->first()->id;
+
+            return $d;
+        }
+        // Satışta yeri ürün belirler (23.12, Çiftlik: süt hep Çiftlik'ten — 12 satışta 12 kez aynı soru): satılan ürünler bugüne kadar
+        // (satış + üretim) hep tek yerden çıktıysa o yer, sorulmaz. Emin değilse (birden çok yer / ilk satış) aşağıdaki öneri + liste.
+        if ($place = self::productPlace($d, $projects->pluck('id')->all())) {
+            $d['project_id'] = $place;
+            $d['project_from_product'] = true;
 
             return $d;
         }
@@ -192,6 +200,13 @@ final class ProjectChoice
             return $inline ? [$head . ' ' . implode(' · ', $choices)] : array_merge([$head], $choices);
         }
         if (! empty($d['project_id']) && ($p = Project::find($d['project_id']))) {
+            if (! empty($d['project_from_product'])) {
+                $names = collect($d['items'] ?? [])->pluck('description')->filter()->unique()->values();
+                $what = $names->count() === 1 ? mb_strtolower((string) $names->first()) : 'bu ürünler';
+
+                return ["{$icon} {$label}: {$p->name} ({$what} hep buradan — değiştirmek için " . mb_strtolower($label) . ' adını yaz)'];
+            }
+
             return ["{$icon} {$label}: {$p->name}"];
         }
         if (! empty($d['project_name'])) {
@@ -243,6 +258,34 @@ final class ProjectChoice
     }
 
     /** @param  list<int>  $activeIds */
+    /**
+     * Satılan ürünlerin yeri: her kalem kartlı ürün ve hepsi geçmişte (satış + üretim hareketleri) yalnız TEK yerden çıktıysa o yer.
+     * Kartsız / yeni ürün, geçmişi olmayan ürün ya da birden çok yer → null (sorulur).
+     */
+    private static function productPlace(array $d, array $activeIds): ?int
+    {
+        if (($d['kind'] ?? null) !== ExpenseExtractor::KIND_TRADE_SALE || empty($d['items'])) {
+            return null;
+        }
+        $productIds = [];
+        foreach ($d['items'] as $item) {
+            if (empty($item['product_id']) || ! empty($item['new'])) {
+                return null;
+            }
+            $productIds[] = (int) $item['product_id'];
+        }
+        $places = \App\Models\StockMovement::whereIn('product_id', $productIds)
+            ->whereIn('reason', [\App\Models\StockMovement::REASON_SALE, \App\Models\StockMovement::REASON_PRODUCTION])
+            ->get(['product_id', 'project_id']);
+        // Her ürünün geçmişi olmalı; bir kez bile Genel'e (yersiz) yazıldıysa emin değil; toplamda tek yer.
+        if ($places->pluck('product_id')->unique()->count() !== count(array_unique($productIds)) || $places->contains('project_id', null)) {
+            return null;
+        }
+        $ids = $places->pluck('project_id')->map(fn ($id) => (int) $id)->unique()->values();
+
+        return $ids->count() === 1 && in_array($ids->first(), $activeIds, true) ? $ids->first() : null;
+    }
+
     private static function suggest(array $d, string $phone, array $activeIds): ?int
     {
         // Carinin son şubeli hareketi (alış / satış).
