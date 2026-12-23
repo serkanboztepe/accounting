@@ -17,6 +17,8 @@ use Filament\Forms\Components\TextInput;
 use App\Support\Forms\AgreementForm;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use App\Support\Forms\TradeLines;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 
 class SaleForm
@@ -74,8 +76,10 @@ class SaleForm
                 ->label('Satış Kalemleri')
                 ->dehydrated($dehydrateLines) // CreateRecord: false (afterCreate $this->data'dan okur) · Action: true ($data'ya girsin)
                 ->addActionLabel('Ürün Ekle')
-                ->columns(4)
+                // Ürün · miktar · birim fiyat · tutar tek satırda (23.12: tutar alta kayıyordu).
+                ->columns(5)
                 ->columnSpanFull()
+                ->live()
                 // Satışlar tezgahı açıkken ürünsüz satış olabilir (toplu ciro).
                 // "Anlaşmadan" sekmesinde kalem işaretliyse (cari Satış Yaptım) kalemsiz de kaydedilir.
                 ->minItems(fn (Get $get) => \App\Support\Features::salesDesk() || AgreementForm::anyTaken($get) ? 0 : 1)
@@ -130,12 +134,19 @@ class SaleForm
 
                     MoneyInput::make('amount', 'Tutar')
                         ->required(false)
-                        ->columnSpan(3),
+                        ->live(debounce: 400),
                 ]),
 
             \App\Support\Features::salesDesk() ? MoneyInput::make('manual_amount', 'Ürünsüz tutar')
                 ->required(false)
+                ->live(debounce: 400)
                 ->helperText('Ürün seçmeden satış / toplu ciro.') : null,
+
+            // Ürünlerin altında canlı toplam (kalemler + ürünsüz tutar).
+            Text::make(fn (Get $get) => 'Toplam: ' . Money::format(TradeLines::total($get('lines'), $get('manual_amount'))) . ' ₺')
+                ->weight('bold')
+                ->size('lg')
+                ->columnSpanFull(),
 
             Textarea::make('notes')
                 ->label('Not')

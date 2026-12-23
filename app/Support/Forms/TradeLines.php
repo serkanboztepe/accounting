@@ -27,7 +27,8 @@ class TradeLines
             ->label('Ürünler')
             ->addActionLabel('Ürün ekle')
             ->defaultItems(0)
-            ->columns(4)
+            // Ürün · miktar · birim fiyat · tutar tek satırda (23.12: tutar alta kayıyordu).
+            ->columns(5)
             ->columnSpanFull()
             ->live()
             ->schema([
@@ -76,8 +77,7 @@ class TradeLines
 
                 MoneyInput::make('amount', 'Tutar')
                     ->required(false)
-                    ->live(debounce: 400)
-                    ->columnSpan(2),
+                    ->live(debounce: 400),
             ]);
     }
 
