@@ -57,6 +57,26 @@ class StatementRowClickTest extends TestCase
         $this->assertStringNotContainsString('>Düzenle</button>', $html);
     }
 
+    public function test_edit_window_hides_productless_amount_unless_the_sale_has_one(): void
+    {
+        $sale = $this->sale();
+        Livewire::test(EditParty::class, ['record' => $this->party->getRouteKey()])
+            ->mountAction('editSale', ['sale' => $sale->id])
+            ->assertMountedActionModalDontSee('Ürünsüz tutar')
+            ->set('mountedActions.0.data.notes', 'not')
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertEqualsWithDelta(30, (float) $sale->fresh()->total_amount, 0.01);
+
+        // Eski toplu ciro (yalnız ürünsüz tutar): alan görünür, toplam korunur.
+        $till = Sale::create(['party_id' => $this->party->id, 'sale_date' => now(), 'manual_amount' => 500]);
+        $till->rebuildFromLines([]);
+        Livewire::test(EditParty::class, ['record' => $this->party->getRouteKey()])
+            ->mountAction('editSale', ['sale' => $till->id])
+            ->assertMountedActionModalSee('Ürünsüz tutar')
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertEqualsWithDelta(500, (float) $till->fresh()->total_amount, 0.01);
+    }
+
     public function test_cancel_sale_from_the_window_asks_and_deletes(): void
     {
         $sale = $this->sale();

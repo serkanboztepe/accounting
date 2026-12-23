@@ -1202,7 +1202,9 @@ class EditParty extends EditRecord
                     ])->toArray(),
                 ];
             })
-            ->schema(SaleForm::components(withParty: false, dehydrateLines: true, partyId: $this->record->id))
+            // "Ürünsüz tutar" yalnız zaten ürünsüz tutarı olan satışta (eski toplu ciro, WhatsApp) — yoksa gizli (23.12); Satışlar ekranında aynen.
+            ->schema(fn (array $arguments): array => SaleForm::components(withParty: false, dehydrateLines: true, partyId: $this->record->id,
+                manualAmount: (float) (Sale::find($arguments['sale'] ?? null)?->manual_amount ?? 0) > 0))
             ->action(function (array $data, array $arguments): void {
                 $sale = Sale::findOrFail($arguments['sale']);
 
