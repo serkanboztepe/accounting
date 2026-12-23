@@ -115,7 +115,7 @@ class TradeLines
 
     /**
      * Klavyeyle satır gezme (23.12): miktar / fiyat / tutar kutusunda ↓ alttaki satırın aynı kutusuna, son satırda yeni ürün
-     * satırı açıp ürün seçimine; ↑ üstteki satıra. Ürünü seçilmemiş (boş) satırda ↑ o satırı kaldırıp üste çıkar (yanlışlıkla
+     * satırı açıp ürün seçimine; ↑ üstteki satıra. Satırdaki sil (çöp) düğmesinde de aynı (23.12). Ürünü seçilmemiş (boş) satırda ↑ o satırı kaldırıp üste çıkar (yanlışlıkla
      * açılan satır). Ürün listesi açıkken oklar listenin kendisinindir (dokunulmaz). Yakalama aşamasında dinlenir: ürün
      * kutusunun kendi ok davranışından önce.
      */
@@ -146,7 +146,9 @@ class TradeLines
         after(() => rows().length < n, () => focusIn(rows()[i - 1], col));
         return;
     }
-    if (! (t instanceof HTMLInputElement) || (t.type !== 'number' && t.inputMode !== 'decimal')) return;
+    const numberBox = t instanceof HTMLInputElement && (t.type === 'number' || t.inputMode === 'decimal');
+    const rowButton = t instanceof HTMLButtonElement && ! t.classList.contains('fi-select-input-btn');
+    if (! numberBox && ! rowButton) return;
     e.preventDefault();
     if (e.key === 'ArrowUp') { focusIn(all[i - 1], col); return; }
     if (i < all.length - 1) { focusIn(all[i + 1], col); return; }

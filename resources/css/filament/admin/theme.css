@@ -140,3 +140,14 @@
 .ha-dense-form .fi-sc.fi-sc-has-gap {
     gap: 0.75rem;
 }
+
+/* Ürün satırları tablosu: imlecin olduğu satır belirgin (23.12 — ok tuşlarıyla gezerken nerede olduğun görünsün). */
+.fi-fo-table-repeater tbody tr:focus-within > td {
+    background: rgba(14, 138, 95, 0.08);
+}
+.fi-fo-table-repeater tbody tr:focus-within > td:first-child {
+    box-shadow: inset 3px 0 0 #0E8A5F;
+}
+.dark .fi-fo-table-repeater tbody tr:focus-within > td {
+    background: rgba(18, 160, 110, 0.14);
+}
