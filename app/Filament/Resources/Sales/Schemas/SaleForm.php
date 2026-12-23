@@ -100,6 +100,8 @@ class SaleForm
                 ->minItems(fn (Get $get) => ($manualAmount && \App\Support\Features::salesDesk()) || AgreementForm::anyTaken($get) ? 0 : 1)
                 ->schema([
                     Select::make('product_id')
+                        // Seçim temizleme (×) düğmesi yok: Tab ürün → miktar tek basışta (23.12; × araya giriyordu).
+                        ->selectablePlaceholder(false)
                         ->label('Ürün')
                         ->options(fn () => Product::active()
                             ->when(! \App\Support\Features::salesDesk(), fn ($q) => $q->where('type', Product::TYPE_PRODUCT))

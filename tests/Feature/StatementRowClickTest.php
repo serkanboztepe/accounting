@@ -77,6 +77,15 @@ class StatementRowClickTest extends TestCase
         $this->assertEqualsWithDelta(500, (float) $till->fresh()->total_amount, 0.01);
     }
 
+    /** 23.12: ürün seçilince "×" (seçimi temizle) düğmesi araya giriyordu, miktara iki Tab gerekiyordu. */
+    public function test_line_product_select_has_no_clear_button(): void
+    {
+        Livewire::test(EditParty::class, ['record' => $this->party->getRouteKey()])
+            ->mountAction('newSale')
+            ->assertMountedActionModalSeeHtml('canSelectPlaceholder: false')
+            ->assertMountedActionModalDontSeeHtml('canSelectPlaceholder: true');
+    }
+
     public function test_cancel_sale_from_the_window_asks_and_deletes(): void
     {
         $sale = $this->sale();

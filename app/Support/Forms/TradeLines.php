@@ -40,6 +40,8 @@ class TradeLines
             ->live()
             ->schema([
                 Select::make('product_id')
+                    // Seçim temizleme (×) düğmesi yok: Tab ürün → miktar tek basışta (23.12; × araya giriyordu).
+                    ->selectablePlaceholder(false)
                     ->label('Ürün / hizmet')
                     ->options(fn () => Product::active()->orderBy('name')->pluck('name', 'id'))
                     ->searchable()
