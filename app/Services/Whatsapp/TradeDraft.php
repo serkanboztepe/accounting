@@ -279,6 +279,7 @@ class TradeDraft
         $isPurchase = ($d['kind'] ?? null) === ExpenseExtractor::KIND_TRADE_PURCHASE;
         $partyId = ! empty($d['party_id']) ? (int) $d['party_id'] : null;
         foreach ((array) ($d['items'] ?? []) as $item) {
+            $special = false;
             $product = self::itemProduct($item);
             $qty = isset($item['quantity']) && $item['quantity'] !== null ? (float) $item['quantity'] : null;
             $price = isset($item['unit_price']) && $item['unit_price'] !== null ? (float) $item['unit_price'] : null;
@@ -297,8 +298,12 @@ class TradeDraft
                 $known = match (true) {
                     $new => null,
                     $isPurchase => $product->buyPrice($partyId),
-                    default => $product->default_price !== null ? (float) $product->default_price : null,
+                    // Satışta o kişiye söz verilen fiyat (özel fiyat, 23.12) karttaki fiyattan önce.
+                    default => \App\Support\AgreementPrices::price($partyId, $product->id)
+                        ?? ($product->default_price !== null ? (float) $product->default_price : null),
                 };
+                $special = ! $new && ! $isPurchase && $price === null && $amount === null
+                    && \App\Support\AgreementPrices::price($partyId, $product->id) !== null;
                 // Fiyat ya da tutar söylendiyse (ikisi birden de olabilir) öncekiyle karşılaştır: "fiyat değişti".
                 $said = $price !== null || $amount !== null;
                 if ($amount === null && $qty !== null) {
@@ -335,6 +340,7 @@ class TradeDraft
                 'stockless' => $new && ! $isPurchase,
                 'similar' => $new ? self::similarProduct((string) $item['description'])?->name : null,
                 'prev_price' => $prev !== null && $price !== null && abs($prev - $price) >= 0.005 ? $prev : null,
+                'special_price' => $special,
             ];
         }
 
@@ -560,7 +566,8 @@ class TradeDraft
             $product = ! empty($item['product_id']) ? Product::with('unit')->find($item['product_id']) : null;
             $qty = $item['quantity'] !== null ? StockUsage::quantity((float) $item['quantity']) . ' ' . ($product?->unit?->name ?? $item['unit'] ?? 'adet') . ' ' : '';
             $line = '   • ' . $qty . ($item['description'] ?: '—')
-                . ($item['amount'] !== null ? ': ' . Money::format((float) $item['amount']) . ' ₺' : '');
+                . ($item['amount'] !== null ? ': ' . Money::format((float) $item['amount']) . ' ₺' : '')
+                . (! empty($item['special_price']) && $item['unit_price'] !== null ? ' (🏷️ özel fiyat ' . Money::format((float) $item['unit_price']) . ')' : '');
             if ($product?->isProduct() && $item['quantity'] !== null) {
                 $now = $product->currentStock();
                 $after = $direction === 'in' ? $now + (float) $item['quantity'] : $now - (float) $item['quantity'];
@@ -728,7 +735,7 @@ class TradeDraft
                 if ($product->wasRecentlyCreated) {
                     $created[] = $product;
                 }
-            } elseif (! empty($item['product_id']) && ($item['unit_price'] ?? null) !== null) {
+            } elseif (! empty($item['product_id']) && ($item['unit_price'] ?? null) !== null && empty($item['special_price'])) {
                 self::rememberSalePrice((int) $item['product_id'], (float) $item['unit_price']);
             }
         }

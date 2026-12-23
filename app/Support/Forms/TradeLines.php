@@ -48,7 +48,9 @@ class TradeLines
                     ->afterStateUpdated(function (Get $get, Set $set, $state) use ($direction) {
                         $product = $state ? Product::find($state) : null;
                         // Alışta satış fiyatı DEĞİL alış fiyatı (son alış / karttaki alış fiyatı).
-                        $price = $product ? ($direction === 'in' ? $product->buyPrice() : $product->default_price) : null;
+                        $price = $product ? ($direction === 'in' ? $product->buyPrice()
+                            // Satışta o kişiye söz verilen fiyat (özel fiyat) önce (23.12).
+                            : (\App\Support\AgreementPrices::price($get('../../party_id'), $product->id) ?? $product->default_price)) : null;
                         if ($price !== null) {
                             $set('unit_price', Money::format((float) $price));
                             self::recalc($get, $set);
@@ -81,6 +83,7 @@ class TradeLines
                 MoneyInput::make('unit_price', 'Birim fiyat')
                     ->required(false)
                     ->live(debounce: 400)
+                    ->helperText(fn (Get $get) => $direction === 'out' ? self::specialPriceHint($get('../../party_id'), $get('product_id'), $get('unit_price')) : null)
                     ->afterStateUpdated(fn (Get $get, Set $set) => self::recalc($get, $set)),
 
                 MoneyInput::make('amount', 'Tutar')
@@ -269,6 +272,17 @@ JS;
         }
 
         return false;
+    }
+
+    /** Birim fiyatın altında "özel fiyat" notu: o kişiye söz verilen fiyat uygulanıyorsa (23.12). */
+    public static function specialPriceHint(mixed $partyId, mixed $productId, mixed $unitPrice): ?string
+    {
+        $special = \App\Support\AgreementPrices::price($partyId ? (int) $partyId : null, $productId);
+        if ($special === null) {
+            return null;
+        }
+
+        return abs(Money::parse($unitPrice) - $special) < 0.005 ? '🏷️ özel fiyat' : '🏷️ özel fiyatı ' . Money::format($special) . ' ₺';
     }
 
     /** Ürün kartındaki birim — satırda yalnız bilgi (değiştirilmez; 23.12 kullanıcı). */

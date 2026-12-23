@@ -1,5 +1,26 @@
 <div class="space-y-6 -mt-[30px]">
 
+    {{-- Özel fiyatlar (23.12): yalnız fiyat sözü olan anlaşmalar — tek satır; satışta bu fiyat kendiliğinden gelir. --}}
+    @if (($agreements['prices'] ?? []) !== [])
+        <div class="rounded-xl bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10"
+             style="display:flex;flex-wrap:wrap;align-items:center;column-gap:1.25rem;row-gap:.5rem;">
+            <span class="font-medium text-gray-950 dark:text-white">🏷️ Özel fiyatlar</span>
+            @foreach ($agreements['prices'] as $p)
+                <span class="text-gray-700 dark:text-gray-300" style="display:inline-flex;align-items:center;gap:.5rem;">
+                    <span>
+                        <strong>{{ $p['item']->product?->name }}</strong>
+                        {{ \App\Support\Money::format((float) $p['item']->unit_price) }} ₺{{ $p['item']->product?->unit?->name ? '/' . $p['item']->product->unit->name : '' }}
+                        <span class="text-xs text-gray-400">({{ $p['agreement']->agreement_date?->format('d.m.Y') }}{{ $p['agreement']->isPurchase() ? ' · alış' : '' }})</span>
+                    </span>
+                    <a href="{{ \App\Filament\Resources\Parties\PartyResource::getUrl('agreement', ['record' => $p['agreement']->party_id, 'agreement' => $p['agreement']->id]) }}"
+                       class="text-xs text-primary-600 hover:underline dark:text-primary-400">Düzenle</a>
+                    <button type="button" wire:click="mountAction('deleteAgreement', { agreement: {{ $p['agreement']->id }} })"
+                            class="text-xs text-danger-600 hover:underline dark:text-danger-400">Kaldır</button>
+                </span>
+            @endforeach
+        </div>
+    @endif
+
     {{-- Anlaşmalar — modül açık ve bu caride anlaşma varsa; ekstrenin üstünde (kalanı tek bakışta) --}}
     @if (\App\Support\Features::agreements() && ($agreements['active'] !== [] || $agreements['archived'] !== []))
         @include('filament.resources.parties.agreements')

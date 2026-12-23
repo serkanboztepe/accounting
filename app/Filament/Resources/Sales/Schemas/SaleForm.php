@@ -37,7 +37,7 @@ class SaleForm
      * @param  bool  $dehydrateLines  Kalemler $data'ya girsin mi (Action closure'ı için true; CreateRecord için false).
      * @return array<int, \Filament\Schemas\Components\Component>
      */
-    public static function components(bool $withParty = true, bool $dehydrateLines = false, bool $manualAmount = true): array
+    public static function components(bool $withParty = true, bool $dehydrateLines = false, bool $manualAmount = true, ?int $partyId = null): array
     {
         return array_values(array_filter([
             $withParty ? Select::make('party_id')
@@ -109,13 +109,16 @@ class SaleForm
                         ->preload()
                         ->required(fn (Get $get) => ! AgreementForm::anyTaken($get, '../../agreement_lines'))
                         ->live()
-                        ->afterStateUpdated(function (Get $get, Set $set, $state) {
+                        ->afterStateUpdated(function (Get $get, Set $set, $state) use ($partyId) {
                             $product = $state ? Product::find($state) : null;
-                            if ($product && $product->default_price !== null) {
-                                $set('unit_price', Money::format((float) $product->default_price));
+                            // O kişiye söz verilen fiyat (özel fiyat) varsa o, yoksa karttaki fiyat (23.12).
+                            $price = $product ? (\App\Support\AgreementPrices::price($partyId ?? $get('../../party_id'), $product->id)
+                                ?? ($product->default_price !== null ? (float) $product->default_price : null)) : null;
+                            if ($price !== null) {
+                                $set('unit_price', Money::format($price));
                                 $qty = (float) $get('quantity');
                                 if ($qty) {
-                                    $set('amount', Money::format($qty * (float) $product->default_price));
+                                    $set('amount', Money::format($qty * $price));
                                 }
                             }
                         })
@@ -138,6 +141,7 @@ class SaleForm
 
                     MoneyInput::make('unit_price', 'Birim Fiyat')
                         ->required(false)
+                        ->helperText(fn (Get $get) => TradeLines::specialPriceHint($partyId ?? $get('../../party_id'), $get('product_id'), $get('unit_price')))
                         ->live(debounce: 400)
                         ->afterStateUpdated(function (Get $get, Set $set, $state) {
                             $price = Money::parse($state);

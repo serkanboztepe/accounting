@@ -290,7 +290,7 @@ class EditParty extends EditRecord
             ->extraModalWindowAttributes(['class' => 'ha-dense-form']) // alanlar arası boşluk az (23.12)
             ->modalSubmitActionLabel('Kaydet')
             ->schema(fn (): array => array_merge(
-                $this->withAgreementTabs(Agreement::DIRECTION_SALE, SaleForm::components(withParty: false, dehydrateLines: true, manualAmount: false), keep: ['sale_date']),
+                $this->withAgreementTabs(Agreement::DIRECTION_SALE, SaleForm::components(withParty: false, dehydrateLines: true, manualAmount: false, partyId: $this->record->id), keep: ['sale_date']),
                 [
                     // Faz 2 — peşin: işaretlenirse satış toplamı kadar tahsilat (alacak) aynı anda düşer.
                     Toggle::make('collected_now')->label('Tahsil edildi (peşin)')->default(false)->live(),
@@ -762,15 +762,19 @@ class EditParty extends EditRecord
     private function getAgreementCards(): array
     {
         if (! \App\Support\Features::agreements()) {
-            return ['active' => [], 'archived' => [], 'totals' => []];
+            return ['active' => [], 'archived' => [], 'totals' => [], 'prices' => []];
         }
         $data = \App\Support\AgreementBalances::forParty($this->record);
-        $rows = collect($data['rows']);
+        // Yalnız fiyat sözü (miktar / para yok) büyük kutuda değil "Özel fiyatlar" satırında (23.12 Boztepe Ticaret).
+        [$priceOnly, $rows] = collect($data['rows'])->partition(fn ($r) => \App\Support\AgreementPrices::isPriceOnly($r['agreement']));
+        $data['rows'] = $rows->values()->all();
 
         return [
             'active'   => $rows->reject(fn ($r) => $r['archived'])->values()->all(),
             'archived' => $rows->filter(fn ($r) => $r['archived'])->values()->all(),
-            'totals'   => \App\Support\AgreementBalances::totals($data),
+            'totals'   => $rows->isEmpty() ? [] : \App\Support\AgreementBalances::totals($data),
+            'prices'   => $priceOnly->flatMap(fn ($r) => $r['agreement']->items->map(fn ($i) => ['agreement' => $r['agreement'], 'item' => $i]))
+                ->values()->all(),
         ];
     }
 
@@ -1145,7 +1149,7 @@ class EditParty extends EditRecord
                     ])->toArray(),
                 ];
             })
-            ->schema(SaleForm::components(withParty: false, dehydrateLines: true))
+            ->schema(SaleForm::components(withParty: false, dehydrateLines: true, partyId: $this->record->id))
             ->action(function (array $data, array $arguments): void {
                 $sale = Sale::findOrFail($arguments['sale']);
 
