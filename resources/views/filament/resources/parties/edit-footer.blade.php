@@ -374,7 +374,7 @@
                                             <span class="text-sm text-gray-700 dark:text-gray-300" style="min-width:10rem;">{{ $d['project'] }}</span>
                                             @if ($d['quantity'] > 0)
                                                 <span class="text-sm text-gray-500 dark:text-gray-400">
-                                                    {{ \App\Support\Money::format($d['quantity']) }} {{ $d['unit'] }}
+                                                    {{ \App\Support\StockUsage::quantity((float) $d['quantity']) }} {{ $d['unit'] }}
                                                 </span>
                                             @endif
                                             <span class="text-sm font-medium text-gray-950 dark:text-white">

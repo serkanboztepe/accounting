@@ -274,7 +274,7 @@
                                             @if ($material['unit_mixed'])
                                                 <span class="text-gray-400" title="Karışık birim, miktar toplanamadı">karışık birim</span>
                                             @else
-                                                {{ \App\Support\Money::format($material['quantity']) }} {{ $material['unit'] }}
+                                                {{ \App\Support\StockUsage::quantity((float) $material['quantity']) }} {{ $material['unit'] }}
                                             @endif
                                         </span>
                                         <span class="w-28 shrink-0 text-right text-sm font-semibold text-gray-950 dark:text-white tnum">

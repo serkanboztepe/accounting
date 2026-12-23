@@ -86,6 +86,7 @@ class SaleForm
                     \Filament\Forms\Components\Repeater\TableColumn::make('Tutar')->width('22%'),
                 ])
                 ->reorderable(false)
+                ->extraAttributes(TradeLines::keyboardNav())
                 // Satışlar tezgahı açıkken ürünsüz satış olabilir (toplu ciro).
                 // "Anlaşmadan" sekmesinde kalem işaretliyse (cari Satış Yaptım) kalemsiz de kaydedilir.
                 // Ürünsüz tutar alanı yoksa (kişi sayfası Satış Yaptım) en az bir kalem gerekir.
@@ -113,11 +114,10 @@ class SaleForm
                         })
                         ->columnSpan(2),
 
-                    TextInput::make('quantity')
+                    TradeLines::quantityRules(TextInput::make('quantity'))
                         ->label('Miktar')
                         ->numeric()
                         ->suffix(fn (Get $get) => TradeLines::unitName($get('product_id')))
-                        ->step(0.01)
                         ->minValue(0.01)
                         ->required(fn (Get $get) => ! AgreementForm::anyTaken($get, '../../agreement_lines'))
                         ->live(debounce: 400)

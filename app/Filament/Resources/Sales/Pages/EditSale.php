@@ -42,7 +42,7 @@ class EditSale extends EditRecord
             ->get()
             ->map(fn ($m) => [
                 'product_id' => $m->product_id,
-                'quantity'   => number_format((float) $m->quantity, 2, '.', ''),
+                'quantity'   => \App\Support\Forms\TradeLines::inputQuantity($m->quantity),
                 'unit_price' => $m->unit_price !== null ? Money::format((float) $m->unit_price) : null,
                 'amount'     => $m->amount !== null ? Money::format((float) $m->amount) : null,
             ])

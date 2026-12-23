@@ -60,7 +60,7 @@
                 @foreach ($sale->lines as $line)
                     <tr>
                         <td>{{ $line->product?->name ?? '—' }}</td>
-                        <td class="num">{{ \App\Support\Money::format((float) $line->quantity) }}</td>
+                        <td class="num">{{ \App\Support\StockUsage::quantity((float) $line->quantity) }}</td>
                         <td class="num">{{ $line->unit_price !== null ? \App\Support\Money::format((float) $line->unit_price) : '—' }}</td>
                         <td class="num">{{ \App\Support\Money::format((float) $line->amount) }}</td>
                     </tr>
@@ -100,7 +100,7 @@
                     @foreach ($returns as $r)
                         <tr>
                             <td>{{ $r->product?->name ?? '—' }}</td>
-                            <td class="num">{{ \App\Support\Money::format((float) $r->quantity) }}</td>
+                            <td class="num">{{ \App\Support\StockUsage::quantity((float) $r->quantity) }}</td>
                             <td class="num">{{ \App\Support\Money::format((float) $r->amount) }}</td>
                             <td>{{ $r->movement_date->format('d.m.Y') }}</td>
                         </tr>

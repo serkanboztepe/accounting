@@ -36,6 +36,7 @@ class TradeLines
                 \Filament\Forms\Components\Repeater\TableColumn::make('Tutar')->width('22%'),
             ])
             ->reorderable(false)
+            ->extraAttributes(self::keyboardNav())
             ->live()
             ->schema([
                 Select::make('product_id')
@@ -67,7 +68,7 @@ class TradeLines
                     ->createOptionUsing(fn (array $data): int => self::createProduct($data, $direction))
                     ->columnSpan(2),
 
-                TextInput::make('quantity')
+                self::quantityRules(TextInput::make('quantity'))
                     ->label('Miktar')
                     ->numeric()
                     ->suffix(fn (Get $get) => self::unitName($get('product_id')))
@@ -110,6 +111,64 @@ class TradeLines
             'purchase_price' => $direction === 'in' && $price > 0 ? $price : null,
             'default_price'  => $direction === 'out' && $price > 0 ? $price : null,
         ])->getKey();
+    }
+
+    /**
+     * Klavyeyle satır gezme (23.12): miktar / fiyat / tutar kutusunda ↓ alttaki satırın aynı kutusuna, son satırda yeni ürün
+     * satırı açıp ürün seçimine; ↑ üstteki satıra. Ürün listesinde oklar listenin kendisinindir (dokunulmaz).
+     */
+    public static function keyboardNav(): array
+    {
+        return ['x-data' => '{}', 'x-on:keydown' => self::NAV_JS];
+    }
+
+    private const NAV_JS = <<<'JS'
+(e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const t = e.target;
+    if (! (t instanceof HTMLInputElement) || (t.type !== 'number' && t.inputMode !== 'decimal')) return;
+    const td = t.closest('td'), tr = td && td.closest('tr');
+    const rows = () => [...$el.querySelectorAll(':scope > table > tbody > tr')];
+    const all = rows(), i = all.indexOf(tr);
+    if (i < 0) return;
+    e.preventDefault();
+    const col = [...tr.children].indexOf(td);
+    const focusIn = (row, c) => { const el = row && row.children[c] && row.children[c].querySelector('input:not([type=hidden]), button, [tabindex]:not([tabindex=\'-1\'])'); if (el) { el.focus(); el.select && el.select(); } };
+    if (e.key === 'ArrowUp') { focusIn(all[i - 1], col); return; }
+    if (i < all.length - 1) { focusIn(all[i + 1], col); return; }
+    const add = $el.querySelector(':scope > .fi-fo-table-repeater-add button');
+    if (! add) return;
+    const n = all.length;
+    add.click();
+    const wait = setInterval(() => { const r = rows(); if (r.length > n) { clearInterval(wait); setTimeout(() => focusIn(r[r.length - 1], 0), 50); } }, 50);
+    setTimeout(() => clearInterval(wait), 4000);
+})($event)
+JS;
+
+    /** Forma geri doldurulan miktar: tam sayıysa virgülsüz ("20"), değilse "2.5" (23.12: adetli üründe "20.00" görünüyordu). */
+    public static function inputQuantity(mixed $quantity): string
+    {
+        return (string) (0 + round((float) $quantity, 2));
+    }
+
+    /** Adetle satılan ürün (birim adet/tane/ad): miktar tam sayı olmalı. */
+    public static function isCountUnit(mixed $productId): bool
+    {
+        $unit = mb_strtolower(trim((string) self::unitName($productId)));
+
+        return in_array($unit, ['adet', 'tane', 'ad', 'ad.'], true);
+    }
+
+    /** Miktar kutusu ortak kuralları: adetli üründe adım 1 ve tam sayı. */
+    public static function quantityRules(TextInput $input): TextInput
+    {
+        return $input
+            ->step(fn (Get $get) => self::isCountUnit($get('product_id')) ? 1 : 0.01)
+            ->rule(fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                if (self::isCountUnit($get('product_id')) && is_numeric($value) && fmod((float) $value, 1.0) !== 0.0) {
+                    $fail('Adetle satılan üründe miktar tam sayı olmalı.');
+                }
+            });
     }
 
     /** Satışta toplama indirim (23.12): tutar olarak; ara toplamdan büyük olamaz. Satır fiyatları değişmez. */

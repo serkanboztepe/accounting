@@ -97,6 +97,7 @@ class SaleDiscountTest extends TestCase
             ->mountAction('newSale')
             ->set('mountedActions.0.data.lines', ['x' => ['product_id' => $this->feed->id, 'quantity' => 20, 'unit_price' => '450,00', 'amount' => '9.000,00']])
             ->set('mountedActions.0.data.discount_amount', '500,00')
+            ->assertMountedActionModalSeeHtml('x-on:keydown="(e => {') // ↓/↑ ile satır gezme betiği tabloya bağlı
             ->assertMountedActionModalSee('Ara toplam: 9.000,00 ₺ · İndirim: −500,00 ₺ · Toplam: 8.500,00 ₺')
             ->callMountedAction()
             ->assertHasNoActionErrors();
@@ -104,6 +105,22 @@ class SaleDiscountTest extends TestCase
         $sale = Sale::where('party_id', $this->party->id)->latest('id')->first();
         $this->assertEqualsWithDelta(500, (float) $sale->discount_amount, 0.01);
         $this->assertEqualsWithDelta(8500, (float) $sale->total_amount, 0.01);
+    }
+
+    /** 23.12: adetli üründe miktar virgülsüz ve tam sayı; düzenlemede "20.00" değil "20". */
+    public function test_count_unit_quantity_is_whole_and_shown_without_decimals(): void
+    {
+        $adet = \App\Models\Unit::create(['name' => 'adet', 'code' => 'ADT-T']);
+        $this->feed->update(['unit_id' => $adet->id]);
+        $this->assertSame('20', \App\Support\Forms\TradeLines::inputQuantity('20.00'));
+        $this->assertSame('2.5', \App\Support\Forms\TradeLines::inputQuantity('2.50'));
+
+        $page = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
+            ->mountAction('newSale')
+            ->set('mountedActions.0.data.lines', ['x' => ['product_id' => $this->feed->id, 'quantity' => '2.5', 'unit_price' => '450,00', 'amount' => '1.125,00']])
+            ->callMountedAction();
+        $page->assertHasActionErrors(['lines.x.quantity']);
+        $this->assertSame(0, Sale::where('party_id', $this->party->id)->count());
     }
 
     public function test_whatsapp_sale_with_discount_shows_it_on_the_card_and_saves_it(): void
