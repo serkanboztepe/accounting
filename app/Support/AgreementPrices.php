@@ -49,10 +49,15 @@ final class AgreementPrices
      */
     public static function isPriceOnly(Agreement $agreement): bool
     {
+        return $agreement->status === Agreement::STATUS_OPEN && self::isPriceDeal($agreement);
+    }
+
+    /** Fiyat sözü (açık ya da kapatılmış/kaldırılmış): kapatılan söz cari sayfasında hiç görünmez — büyük kutuya dönmez (23.12). */
+    public static function isPriceDeal(Agreement $agreement): bool
+    {
         $agreement->loadForCard();
 
         return $agreement->direction === Agreement::DIRECTION_SALE
-            && $agreement->status === Agreement::STATUS_OPEN
             && (float) ($agreement->budget ?? 0) <= 0
             && $agreement->items->isNotEmpty()
             && $agreement->items->every(fn (AgreementItem $i) => $i->isList() && $i->product_id)

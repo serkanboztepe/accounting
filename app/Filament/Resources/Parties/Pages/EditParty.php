@@ -684,6 +684,24 @@ class EditParty extends EditRecord
             });
     }
 
+    /** Özel fiyatı kaldır (23.12): bu fiyattan satış yapıldıysa söz kapatılır (satışlar aynen kalır), yapılmadıysa silinir. */
+    public function removeSpecialPriceAction(): Action
+    {
+        return Action::make('removeSpecialPrice')
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments): string => 'Özel fiyatı kaldır · ' . ($this->agreementArg($arguments)?->title ?? ''))
+            ->modalDescription('Bu kişiye satışta artık ürün kartındaki fiyat gelir. Bu fiyattan yapılmış satışlar olduğu gibi kalır.')
+            ->modalSubmitActionLabel('Kaldır')
+            ->color('danger')
+            ->action(function (array $arguments): void {
+                $agreement = $this->agreementArg($arguments);
+                if (! $agreement || ! \App\Support\AgreementPrices::isPriceDeal($agreement)) {
+                    return;
+                }
+                $agreement->hasDeliveries() ? AgreementDesk::close($agreement) : AgreementDesk::delete($agreement);
+            });
+    }
+
     /** Anlaşmayı sil (yalnız teslimatı yoksa). */
     public function deleteAgreementAction(): Action
     {
@@ -766,7 +784,8 @@ class EditParty extends EditRecord
         }
         $data = \App\Support\AgreementBalances::forParty($this->record);
         // Yalnız fiyat sözü (miktar / para yok) büyük kutuda değil "Özel fiyatlar" satırında (23.12 Boztepe Ticaret).
-        [$priceOnly, $rows] = collect($data['rows'])->partition(fn ($r) => \App\Support\AgreementPrices::isPriceOnly($r['agreement']));
+        // Kapatılmış fiyat sözü hiç görünmez (23.12: kapatınca büyük kutu geri geliyordu).
+        [$priceOnly, $rows] = collect($data['rows'])->partition(fn ($r) => \App\Support\AgreementPrices::isPriceDeal($r['agreement']));
         $data['rows'] = $rows->values()->all();
         // Fiyat sözünden yapılan satışlar kutularda "anlaşma dışı" sayılır (bakiye kaybolmasın).
         foreach ($priceOnly as $r) {
@@ -778,7 +797,8 @@ class EditParty extends EditRecord
             'active'   => $rows->reject(fn ($r) => $r['archived'])->values()->all(),
             'archived' => $rows->filter(fn ($r) => $r['archived'])->values()->all(),
             'totals'   => $rows->isEmpty() ? [] : \App\Support\AgreementBalances::totals($data),
-            'prices'   => $priceOnly->flatMap(fn ($r) => $r['agreement']->items->map(fn ($i) => ['agreement' => $r['agreement'], 'item' => $i]))
+            'prices'   => $priceOnly->filter(fn ($r) => $r['agreement']->status === Agreement::STATUS_OPEN)
+                ->flatMap(fn ($r) => $r['agreement']->items->map(fn ($i) => ['agreement' => $r['agreement'], 'item' => $i]))
                 ->values()->all(),
         ];
     }

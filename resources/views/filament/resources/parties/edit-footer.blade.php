@@ -14,7 +14,7 @@
                     </span>
                     <a href="{{ \App\Filament\Resources\Parties\PartyResource::getUrl('agreement', ['record' => $p['agreement']->party_id, 'agreement' => $p['agreement']->id]) }}"
                        class="text-xs text-primary-600 hover:underline dark:text-primary-400">Düzenle</a>
-                    <button type="button" wire:click="mountAction('deleteAgreement', { agreement: {{ $p['agreement']->id }} })"
+                    <button type="button" wire:click="mountAction('removeSpecialPrice', { agreement: {{ $p['agreement']->id }} })"
                             class="text-xs text-danger-600 hover:underline dark:text-danger-400">Kaldır</button>
                 </span>
             @endforeach

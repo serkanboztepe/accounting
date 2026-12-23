@@ -104,6 +104,31 @@ class SpecialPriceTest extends TestCase
         $this->assertStringNotContainsString('Yapılacak iş', $html);
     }
 
+    /** 23.12 canlı: kapatınca büyük kutu geri geliyordu. Kaldır: satış yapıldıysa kapatır, yapılmadıysa siler; ikisinde de sayfadan kalkar. */
+    public function test_removing_or_closing_the_price_hides_it_and_stops_the_price(): void
+    {
+        $sale = Sale::create(['party_id' => $this->party->id, 'sale_date' => now()]);
+        $sale->rebuildFromLines([['product_id' => $this->barley->id, 'quantity' => 500, 'unit_price' => '16,50',
+            'agreement_item_id' => $this->deal->items()->value('id')]]);
+
+        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
+            ->callAction('removeSpecialPrice', arguments: ['agreement' => $this->deal->id]);
+        $this->assertSame(Agreement::STATUS_CLOSED, $this->deal->fresh()->status, 'satış yapılmış söz silinmez, kapanır');
+        $this->assertNull(AgreementPrices::price($this->party->id, $this->barley->id));
+        $this->assertEqualsWithDelta(8250, (float) $sale->fresh()->total_amount, 0.01, 'satış aynen');
+
+        $html = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])->html();
+        $this->assertStringNotContainsString('Özel fiyatlar', $html);
+        $this->assertStringNotContainsString('Yapılacak iş', $html, 'kapatılan söz büyük kutuya dönmez');
+
+        // Satış yapılmamış söz: silinir.
+        $fresh = AgreementDesk::create($this->other, ['direction' => Agreement::DIRECTION_SALE, 'title' => 'ARPA',
+            'lines' => [['product_id' => $this->barley->id, 'unit_price' => '16,00']]]);
+        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->other->getRouteKey()])
+            ->callAction('removeSpecialPrice', arguments: ['agreement' => $fresh->id]);
+        $this->assertNull(Agreement::find($fresh->id));
+    }
+
     public function test_price_only_agreement_is_not_offered_for_payments(): void
     {
         $this->assertSame([], AgreementBalances::choices($this->party, PartyLedgerEntry::TYPE_COLLECTION));

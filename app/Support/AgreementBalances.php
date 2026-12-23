@@ -228,7 +228,7 @@ final class AgreementBalances
             $mine = $back > 0 && ! $editing->spread && (int) $editing->agreement_id === $a->id;
             $returned = $mine ? $back : (float) ($spreadBack['shares'][$a->id] ?? 0.0);
             // Düzenlenen ödemenin düştüğü anlaşma arşivde olsa da listede kalır. Yalnız fiyat sözü (özel fiyat) ödeme almaz.
-            if ($a->direction === $direction && (! $row['archived'] || $returned > 0.009) && ($returned > 0.009 || ! AgreementPrices::isPriceOnly($a))) {
+            if ($a->direction === $direction && (! $row['archived'] || $returned > 0.009) && ($returned > 0.009 || ! AgreementPrices::isPriceDeal($a))) {
                 $options[] = ['id' => $a->id, 'label' => self::label($a), 'balance' => round($row['balance'] + $returned, 2)];
             }
         }
