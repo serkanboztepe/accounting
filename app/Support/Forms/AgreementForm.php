@@ -162,7 +162,33 @@ class AgreementForm
                         ->icon('heroicon-o-pencil-square')
                         ->schema($rest),
                 ]),
+            // İki sekmenin toplamı birlikte (23.12): anlaşmadan bir şey yazılınca görünür.
+            Text::make(fn (Get $get) => self::combinedTotal($get))
+                ->weight('bold')
+                ->columnSpanFull()
+                ->visible(fn (Get $get) => self::anyTaken($get)),
         ];
+    }
+
+    /** "Anlaşmadan 24.000 ₺ + anlaşma dışı 1.500 ₺ = Toplam 25.500 ₺" (indirim varsa düşülür). */
+    private static function combinedTotal(Get $get): string
+    {
+        $agreed = 0.0;
+        foreach (self::flatLines($get('agreement_lines')) as $l) {
+            if (empty($l['take'])) {
+                continue;
+            }
+            $agreed += ! empty($l['is_lump']) ? Money::parse($l['amount'] ?? null)
+                : Money::parse($l['unit_price'] ?? null) * (float) ($l['quantity'] ?? 0);
+        }
+        $other = $get('lines') !== null ? TradeLines::total($get('lines'), $get('manual_amount')) : Money::parse($get('amount'));
+        $discount = min(max(0.0, Money::parse($get('discount_amount'))), $agreed + $other);
+        $total = round($agreed + $other - $discount, 2);
+
+        return 'Anlaşmadan ' . Money::format($agreed) . ' ₺'
+            . ($other > 0 ? ' + anlaşma dışı ' . Money::format($other) . ' ₺' : '')
+            . ($discount > 0 ? ' − indirim ' . Money::format($discount) . ' ₺' : '')
+            . ' = Toplam ' . Money::format($total) . ' ₺';
     }
 
     /**
@@ -189,10 +215,7 @@ class AgreementForm
                 ->validationMessages(['required' => 'Bu anlaşmanın projesi yok — malın geldiği projeyi seç (ya da Genel).'])
                 ->visible(fn (Get $get) => self::anyTaken($get)) : null,
 
-            $projectField ? Toggle::make('agreement_price_to_rest')
-                ->label('Fiyatı değiştirdiysem kalanlar da yeni fiyattan')
-                ->helperText('Kapalıysa yeni fiyat yalnız bu teslimatta geçer.')
-                ->visible(fn (Get $get) => self::anyTaken($get)) : null,
+            // 'Fiyatı değiştirdiysem kalanlar da' kalktı (23.12): birim fiyat kilitli, değişiklik anlaşma sayfasından.
         ]));
     }
 
@@ -208,13 +231,22 @@ class AgreementForm
             ->description($remaining > 0.009 ? ($isSale ? 'Teslim edilecek ' : 'Gelecek ') . Money::format($remaining) . ' ₺' : null)
             ->compact()
             ->schema([
+                // Tablo (23.12): "Anlaşma dışı" kalemleriyle aynı görünüm. İşaret kutusu yok — miktar (götürüde tutar) yazılan kalem
+                // bu teslimata girer (take kendiliğinden). Birim fiyat KİLİTLİ: anlaşmadaki fiyat; değişikliği anlaşma sayfasından.
                 Repeater::make($key)
                     ->hiddenLabel()
                     ->addable(false)
                     ->deletable(false)
                     ->reorderable(false)
                     ->live()
-                    ->columns(['default' => 1, 'md' => 3])
+                    ->table([
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Ürün')->width('34%'),
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Kalan')->width('16%'),
+                        \Filament\Forms\Components\Repeater\TableColumn::make($isSale ? 'Teslim edilen' : 'Gelen')->width('18%'),
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Birim fiyat')->width('14%'),
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Tutar')->width('18%'),
+                    ])
+                    ->extraAttributes(TradeLines::keyboardNav())
                     ->default($groupItems->map(fn (AgreementItem $i) => [
                         'agreement_item_id' => $i->id,
                         'is_lump'           => $i->is_lump,
@@ -224,28 +256,52 @@ class AgreementForm
                         'amount'            => null,
                     ])->values()->all())
                     ->schema([
-                    Hidden::make('agreement_item_id'),
-                    Hidden::make('is_lump'),
-                    Checkbox::make('take')
-                        ->label(fn (Get $get) => self::itemLabel($get('agreement_item_id'), false))
-                        ->live()
-                        ->columnSpanFull(),
-                    TextInput::make('quantity')
-                        ->label(fn (Get $get) => ($isSale ? 'Teslim edilen' : 'Gelen') . ' miktar'
-                            . (($u = self::unitOf($get('agreement_item_id'))) ? ' (' . $u . ')' : ''))
-                        ->numeric()
-                        ->minValue(0.01)
-                        ->required(fn (Get $get) => (bool) $get('take'))
-                        ->visible(fn (Get $get) => $get('take') && ! $get('is_lump')),
-                    MoneyInput::make('unit_price', 'Birim fiyat')
-                        ->required(false)
-                        ->visible(fn (Get $get) => $get('take') && ! $get('is_lump')),
-                    MoneyInput::make('amount', 'Yapılan iş tutarı')
-                        ->required(fn (Get $get) => (bool) $get('take'))
-                        ->helperText('Götürü işin ne kadarı yapıldı? (ör. yarısıysa toplamın yarısı)')
-                        ->visible(fn (Get $get) => $get('take') && $get('is_lump')),
+                        Hidden::make('agreement_item_id'),
+                        Hidden::make('is_lump'),
+                        Hidden::make('take'),
+                        Hidden::make('unit_price'),
+                        Text::make(fn (Get $get) => ($i = self::lineItem($get('agreement_item_id'))) ? $i->name() : '—'),
+                        Text::make(fn (Get $get) => self::remainingText(self::lineItem($get('agreement_item_id'))))->color('gray'),
+                        TextInput::make('quantity')
+                            ->hiddenLabel()
+                            ->numeric()
+                            ->minValue(0.01)
+                            ->placeholder('—')
+                            ->suffix(fn (Get $get) => self::unitOf($get('agreement_item_id')))
+                            ->live(debounce: 400)
+                            ->afterStateUpdated(fn ($state, Set $set) => $set('take', (float) $state > 0))
+                            ->visible(fn (Get $get) => ! $get('is_lump')),
+                        Text::make(fn (Get $get) => $get('is_lump') ? 'götürü' : (filled($get('unit_price')) ? $get('unit_price') . ' ₺' : '—'))->color('gray'),
+                        Group::make([
+                            Text::make(fn (Get $get) => ($amount = Money::parse($get('unit_price')) * (float) $get('quantity')) > 0
+                                ? Money::format($amount) . ' ₺' : '—')
+                                ->visible(fn (Get $get) => ! $get('is_lump')),
+                            MoneyInput::make('amount', 'Yapılan iş tutarı')
+                                ->hiddenLabel()
+                                ->required(false)
+                                ->placeholder('yapılan iş')
+                                ->live(debounce: 400)
+                                ->afterStateUpdated(fn ($state, Set $set) => $set('take', Money::parse($state) > 0))
+                                ->visible(fn (Get $get) => (bool) $get('is_lump')),
+                        ]),
                     ]),
             ]);
+    }
+
+    private static function lineItem($itemId): ?AgreementItem
+    {
+        return $itemId ? AgreementItem::with(['agreement', 'product.unit', 'movements'])->find($itemId) : null;
+    }
+
+    /** "Kalan" sütunu: miktarlıda kalan miktar, fiyat listesinde "liste", götürüde kalan tutar. */
+    private static function remainingText(?AgreementItem $item): string
+    {
+        return match (true) {
+            ! $item         => '—',
+            $item->is_lump  => Money::format(max(0, (float) $item->unit_price * (1 - $item->deliveredQuantity()))) . ' ₺',
+            $item->isList() => 'liste',
+            default         => $item->quantityLabel($item->remainingQuantity()),
+        };
     }
 
     private static function groupKey(int $agreementId): string
@@ -371,7 +427,16 @@ class AgreementForm
      */
     public static function extract(array $data): array
     {
+        // Seçili satır: take (pencerede miktar / götürüde tutar yazılınca kendiliğinden). Birim fiyat kilitli (23.12): gönderilen
+        // değil anlaşmadaki fiyat.
         $lines = array_values(array_filter(self::flatLines($data['agreement_lines'] ?? []), fn ($l) => ! empty($l['take'])));
+        $prices = AgreementItem::whereIn('id', array_column($lines, 'agreement_item_id'))->pluck('unit_price', 'id');
+        foreach ($lines as &$l) {
+            if (empty($l['is_lump']) && isset($prices[$l['agreement_item_id'] ?? 0])) {
+                $l['unit_price'] = Money::format((float) $prices[$l['agreement_item_id']]);
+            }
+        }
+        unset($l);
         $project = \App\Support\Features::places() ? ($data['agreement_project'] ?? null) : 'agreement';
         $project = $project === self::GENERAL ? null : $project;
         $priceToRest = (bool) ($data['agreement_price_to_rest'] ?? false);
