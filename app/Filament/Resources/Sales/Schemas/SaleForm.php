@@ -61,7 +61,9 @@ class SaleForm
                 })
                 ->searchable()
                 ->preload()
-                ->helperText('Opsiyonel — hangi şantiyeye gitti (müşterinin projeleri öne gelir).'),
+                ->helperText('Opsiyonel — hangi şantiyeye gitti (müşterinin projeleri öne gelir).')
+                // Yerler kutusu kapalı firmada sorulmaz (23.12 Boztepe Ticaret: satış ekranında 'Şube' çıkıyordu).
+                ->visible(fn () => (bool) \App\Support\Features::places()),
 
             DatePicker::make('sale_date')
                 ->label('Satış Tarihi')

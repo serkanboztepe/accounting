@@ -66,7 +66,9 @@ class StockMovementForm
                 ->options(fn () => Project::orderBy('name')->pluck('name', 'id'))
                 ->searchable()
                 ->preload()
-                ->helperText('Opsiyonel — depo girişinde boş bırakılabilir.'),
+                ->helperText('Opsiyonel — depo girişinde boş bırakılabilir.')
+                // Yerler kutusu kapalı firmada sorulmaz (23.12 Boztepe Ticaret: satış ekranında 'Şube' çıkıyordu).
+                ->visible(fn () => (bool) \App\Support\Features::places()),
 
             Textarea::make('notes')
                 ->label('Not')
