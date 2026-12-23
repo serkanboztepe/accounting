@@ -604,13 +604,15 @@ class AgreementsTest extends TestCase
     public function test_sale_window_shows_live_total_under_products(): void
     {
         config(['modules' => ModuleProfiles::resolve('trade', ['agreements' => false])]);
-        $yem = Product::create(['name' => 'AT Yem', 'type' => Product::TYPE_PRODUCT, 'is_active' => true]);
+        $unit = \App\Models\Unit::create(['name' => 'çuvalAT', 'code' => 'CVAT']);
+        $yem = Product::create(['name' => 'AT Yem', 'type' => Product::TYPE_PRODUCT, 'is_active' => true, 'unit_id' => $unit->id]);
         \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
             ->mountAction('newSale')
             ->assertMountedActionModalSee('Toplam: 0,00 ₺')
             ->set('mountedActions.0.data.lines', ['x' => ['product_id' => $yem->id, 'quantity' => 4, 'unit_price' => '250,00', 'amount' => '1.000,00'],
                 'y' => ['product_id' => $yem->id, 'quantity' => 1, 'unit_price' => '500,00', 'amount' => '500,00']])
-            ->assertMountedActionModalSee('Toplam: 1.500,00 ₺');
+            ->assertMountedActionModalSee('Toplam: 1.500,00 ₺')
+            ->assertMountedActionModalSee('çuvalAT'); // birim ürün kartından, miktarın yanında bilgi
     }
 
     public function test_stock_firm_windows_move_stock_and_agreement(): void

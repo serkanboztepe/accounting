@@ -64,6 +64,7 @@ class TradeLines
                 TextInput::make('quantity')
                     ->label('Miktar')
                     ->numeric()
+                    ->suffix(fn (Get $get) => self::unitName($get('product_id')))
                     ->minValue(0.01)
                     ->default(1)
                     ->required()
@@ -129,6 +130,12 @@ class TradeLines
         }
 
         return false;
+    }
+
+    /** Ürün kartındaki birim — satırda yalnız bilgi (değiştirilmez; 23.12 kullanıcı). */
+    public static function unitName(mixed $productId): ?string
+    {
+        return $productId ? (Product::with('unit')->find($productId)?->unit?->name ?: null) : null;
     }
 
     private static function recalc(Get $get, Set $set): void

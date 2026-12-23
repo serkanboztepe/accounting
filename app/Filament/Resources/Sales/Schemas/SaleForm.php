@@ -109,6 +109,7 @@ class SaleForm
                     TextInput::make('quantity')
                         ->label('Miktar')
                         ->numeric()
+                        ->suffix(fn (Get $get) => TradeLines::unitName($get('product_id')))
                         ->step(0.01)
                         ->minValue(0.01)
                         ->required(fn (Get $get) => ! AgreementForm::anyTaken($get, '../../agreement_lines'))
