@@ -97,7 +97,7 @@ class SaleDiscountTest extends TestCase
             ->mountAction('newSale')
             ->set('mountedActions.0.data.lines', ['x' => ['product_id' => $this->feed->id, 'quantity' => 20, 'unit_price' => '450,00', 'amount' => '9.000,00']])
             ->set('mountedActions.0.data.discount_amount', '500,00')
-            ->assertMountedActionModalSeeHtml('x-on:keydown="(e => {') // ↓/↑ ile satır gezme betiği tabloya bağlı
+            ->assertMountedActionModalSeeHtml('x-on:keydown.capture="(e => {') // ↓/↑ ile satır gezme betiği tabloya bağlı
             ->assertMountedActionModalSee('Ara toplam: 9.000,00 ₺ · İndirim: −500,00 ₺ · Toplam: 8.500,00 ₺')
             ->callMountedAction()
             ->assertHasNoActionErrors();

@@ -115,33 +115,46 @@ class TradeLines
 
     /**
      * Klavyeyle satır gezme (23.12): miktar / fiyat / tutar kutusunda ↓ alttaki satırın aynı kutusuna, son satırda yeni ürün
-     * satırı açıp ürün seçimine; ↑ üstteki satıra. Ürün listesinde oklar listenin kendisinindir (dokunulmaz).
+     * satırı açıp ürün seçimine; ↑ üstteki satıra. Ürünü seçilmemiş (boş) satırda ↑ o satırı kaldırıp üste çıkar (yanlışlıkla
+     * açılan satır). Ürün listesi açıkken oklar listenin kendisinindir (dokunulmaz). Yakalama aşamasında dinlenir: ürün
+     * kutusunun kendi ok davranışından önce.
      */
     public static function keyboardNav(): array
     {
-        return ['x-data' => '{}', 'x-on:keydown' => self::NAV_JS];
+        return ['x-data' => '{}', 'x-on:keydown.capture' => self::NAV_JS];
     }
 
     private const NAV_JS = <<<'JS'
 (e => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const t = e.target;
-    if (! (t instanceof HTMLInputElement) || (t.type !== 'number' && t.inputMode !== 'decimal')) return;
-    const td = t.closest('td'), tr = td && td.closest('tr');
+    const tr = t.closest && t.closest('tr');
     const rows = () => [...$el.querySelectorAll(':scope > table > tbody > tr')];
     const all = rows(), i = all.indexOf(tr);
     if (i < 0) return;
-    e.preventDefault();
-    const col = [...tr.children].indexOf(td);
+    const pick = tr.querySelector('.fi-select-input-btn');
+    if ((pick && pick.getAttribute('aria-expanded') === 'true') || t.closest('[role=listbox]')) return;
+    const td = t.closest('td'), col = Math.max(0, [...tr.children].indexOf(td));
     const focusIn = (row, c) => { const el = row && row.children[c] && row.children[c].querySelector('input:not([type=hidden]), button, [tabindex]:not([tabindex=\'-1\'])'); if (el) { el.focus(); el.select && el.select(); } };
+    const after = (cond, then) => { const w = setInterval(() => { if (cond()) { clearInterval(w); setTimeout(then, 50); } }, 50); setTimeout(() => clearInterval(w), 4000); };
+    if (e.key === 'ArrowUp' && i > 0 && tr.querySelector('.fi-select-input-placeholder')) {
+        e.preventDefault(); e.stopPropagation();
+        const del = tr.querySelector('td:last-child button');
+        if (! del) return;
+        const n = all.length;
+        del.click();
+        after(() => rows().length < n, () => focusIn(rows()[i - 1], col));
+        return;
+    }
+    if (! (t instanceof HTMLInputElement) || (t.type !== 'number' && t.inputMode !== 'decimal')) return;
+    e.preventDefault();
     if (e.key === 'ArrowUp') { focusIn(all[i - 1], col); return; }
     if (i < all.length - 1) { focusIn(all[i + 1], col); return; }
     const add = $el.querySelector(':scope > .fi-fo-table-repeater-add button');
     if (! add) return;
     const n = all.length;
     add.click();
-    const wait = setInterval(() => { const r = rows(); if (r.length > n) { clearInterval(wait); setTimeout(() => focusIn(r[r.length - 1], 0), 50); } }, 50);
-    setTimeout(() => clearInterval(wait), 4000);
+    after(() => rows().length > n, () => { const r = rows(); focusIn(r[r.length - 1], 0); });
 })($event)
 JS;
 
