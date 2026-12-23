@@ -686,80 +686,57 @@ class EditParty extends EditRecord
 
     // ── Özel fiyat (23.12, party_prices): kişiye söz verilen satış fiyatı; anlaşma değil. İş mantığı SpecialPrices'ta. ──
 
-    /** 🏷️ Özel fiyat ekle: ürün + fiyat (ürünün zaten özel fiyatı varsa fiyatı değişir). */
-    public function addSpecialPriceAction(): Action
+    /**
+     * 🏷️ Özel fiyatlar penceresi (23.12): varsa liste (fiyatı değiştir, satırı sil, + ekle), yoksa boş bir satırla oluşturma.
+     * Kaydet tek seferde: SpecialPrices::sync. Yapılmış satışlar değişmez.
+     */
+    public function specialPricesAction(): Action
     {
-        return Action::make('addSpecialPrice')
-            ->modalHeading(fn (): string => '🏷️ Özel fiyat · ' . $this->record->name)
-            ->modalDescription('Bu kişiye satışta bu ürünü seçince fiyat kendiliğinden gelir. Yapılmış satışlar değişmez.')
+        return Action::make('specialPrices')
+            ->modalHeading(fn (): string => '🏷️ Özel fiyatlar · ' . $this->record->name)
+            ->modalDescription('Bu kişiye satışta ürünü seçince bu fiyat kendiliğinden gelir. Değiştirmek ya da silmek yapılmış satışları etkilemez.')
             ->modalSubmitActionLabel('Kaydet')
-            ->modalWidth('md')
+            ->modalWidth('2xl')
+            ->fillForm(function (): array {
+                $rows = \App\Support\SpecialPrices::forParty($this->record->id)
+                    ->map(fn ($p) => ['product_id' => $p->product_id, 'unit_price' => Money::format((float) $p->unit_price)])->values()->all();
+
+                return ['prices' => $rows !== [] ? $rows : [['product_id' => null, 'unit_price' => null]]];
+            })
             ->schema([
-                Select::make('product_id')
-                    ->label('Ürün')
-                    ->options(fn () => \App\Models\Product::active()->orderBy('name')->pluck('name', 'id'))
-                    ->searchable()
-                    ->required()
-                    ->live()
-                    ->afterStateUpdated(function ($state, Set $set): void {
-                        $price = \App\Support\SpecialPrices::price($this->record->id, $state)
-                            ?? \App\Models\Product::find($state)?->default_price;
-                        $set('unit_price', $price !== null ? Money::format((float) $price) : null);
-                    }),
-                MoneyInput::make('unit_price', 'Özel fiyat')
-                    ->required()
-                    ->helperText(fn (Get $get) => ($p = \App\Models\Product::find($get('product_id'))) && $p->default_price !== null
-                        ? 'Karttaki fiyat ' . Money::format((float) $p->default_price) . ' ₺' : null),
+                Repeater::make('prices')
+                    ->hiddenLabel()
+                    ->table([
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Ürün')->width('60%'),
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Özel fiyat')->width('40%'),
+                    ])
+                    ->schema([
+                        Select::make('product_id')
+                            ->options(fn () => \App\Models\Product::active()->orderBy('name')->pluck('name', 'id'))
+                            ->searchable()
+                            ->live()
+                            ->afterStateUpdated(function ($state, Get $get, Set $set): void {
+                                if (Money::parse($get('unit_price')) <= 0 && ($p = \App\Models\Product::find($state)) && $p->default_price !== null) {
+                                    $set('unit_price', Money::format((float) $p->default_price));
+                                }
+                            }),
+                        MoneyInput::make('unit_price', 'Özel fiyat')->required(false)
+                            ->extraFieldWrapperAttributes(fn (Get $get) => ($p = \App\Models\Product::find($get('product_id'))) && $p->default_price !== null
+                                ? ['title' => 'Karttaki fiyat ' . Money::format((float) $p->default_price) . ' ₺'] : []),
+                    ])
+                    ->reorderable(false)
+                    ->defaultItems(0)
+                    ->addActionLabel('+ Özel fiyat ekle'),
             ])
             ->action(function (array $data, Action $action): void {
                 try {
-                    \App\Support\SpecialPrices::set($this->record, $data['product_id'] ?? null, $data['unit_price'] ?? null);
+                    \App\Support\SpecialPrices::sync($this->record, $data['prices'] ?? []);
                 } catch (ValidationException $e) {
                     Notification::make()->danger()->title(collect($e->errors())->flatten()->first())->send();
                     $action->halt();
                 }
-                Notification::make()->success()->title('Özel fiyat kaydedildi')->send();
+                Notification::make()->success()->title('Özel fiyatlar kaydedildi')->send();
             });
-    }
-
-    /** ✏️ Özel fiyatı değiştir: yalnız fiyat; sonraki satışlara gelir. */
-    public function editSpecialPriceAction(): Action
-    {
-        $price = fn (array $arguments) => \App\Models\PartyPrice::with('product')->where('party_id', $this->record->id)->find($arguments['price'] ?? null);
-
-        return Action::make('editSpecialPrice')
-            ->modalHeading(fn (array $arguments): string => '🏷️ Özel fiyat · ' . ($price($arguments)?->product?->name ?? ''))
-            ->modalDescription('Yeni fiyat bundan sonraki satışlara gelir. Yapılmış satışlar değişmez.')
-            ->modalSubmitActionLabel('Kaydet')
-            ->modalWidth('md')
-            ->fillForm(fn (array $arguments): array => ['unit_price' => ($p = $price($arguments)) ? Money::format((float) $p->unit_price) : null])
-            ->schema([MoneyInput::make('unit_price', 'Özel fiyat')->required()])
-            ->action(function (array $arguments, array $data, Action $action) use ($price): void {
-                $p = $price($arguments);
-                if (! $p) {
-                    return;
-                }
-                try {
-                    \App\Support\SpecialPrices::set($this->record, $p->product_id, $data['unit_price'] ?? null);
-                } catch (ValidationException $e) {
-                    Notification::make()->danger()->title(collect($e->errors())->flatten()->first())->send();
-                    $action->halt();
-                }
-            });
-    }
-
-    /** ✕ Özel fiyatı sil: bu kişiye de karttaki fiyat gelir; yapılmış satışlar değişmez. */
-    public function deleteSpecialPriceAction(): Action
-    {
-        $price = fn (array $arguments) => \App\Models\PartyPrice::with('product')->where('party_id', $this->record->id)->find($arguments['price'] ?? null);
-
-        return Action::make('deleteSpecialPrice')
-            ->requiresConfirmation()
-            ->modalHeading(fn (array $arguments): string => 'Özel fiyatı sil · ' . ($price($arguments)?->product?->name ?? ''))
-            ->modalDescription('Bu kişiye satışta artık ürün kartındaki fiyat gelir. Yapılmış satışlar değişmez.')
-            ->modalSubmitActionLabel('Sil')
-            ->color('danger')
-            ->action(fn (array $arguments) => $price($arguments)?->delete());
     }
 
     /** Anlaşmayı sil (yalnız teslimatı yoksa). */
@@ -1431,7 +1408,7 @@ class EditParty extends EditRecord
             'invoices'         => $this->getInvoiceRows(),
             'checks'           => $this->getCheckRows(),
             'agreements'       => $this->getAgreementCards(),
-            'specialPrices'    => \App\Support\SpecialPrices::forParty($this->record->id)->values()->all(),
+            'specialPriceCount' => \App\Models\PartyPrice::where('party_id', $this->record->id)->count(),
             // "Bağla" düğmesi yalnız o yönde seçilecek anlaşma varsa.
             'linkableTypes'    => \App\Support\Features::agreements() ? array_values(array_filter(
                 [PartyLedgerEntry::TYPE_PAYMENT, PartyLedgerEntry::TYPE_COLLECTION],

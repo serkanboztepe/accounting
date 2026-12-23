@@ -52,28 +52,46 @@ class SpecialPriceTest extends TestCase
         return Livewire::test(EditParty::class, ['record' => $p->getRouteKey()]);
     }
 
-    public function test_add_change_delete_from_party_page(): void
+    public function test_window_creates_when_empty_lists_when_present_and_syncs(): void
     {
-        $this->page($this->party)->callAction('addSpecialPrice', ['product_id' => $this->barley->id, 'unit_price' => '16,50'])->assertHasNoActionErrors();
+        // Yokken: boş bir satırla oluşturma; sayfada ayrı satır yok.
+        $this->page($this->party)->mountAction('specialPrices')
+            ->assertSet('mountedActions.0.data.prices', fn ($rows) => count($rows) === 1 && empty(array_values($rows)[0]['product_id']))
+            ->set('mountedActions.0.data.prices', ['a' => ['product_id' => $this->barley->id, 'unit_price' => '16,50']])
+            ->callMountedAction()->assertHasNoActionErrors();
         $this->assertSame(16.5, SpecialPrices::price($this->party->id, $this->barley->id));
         $this->assertNull(SpecialPrices::price($this->other->id, $this->barley->id));
         $this->assertSame(0, Agreement::where('party_id', $this->party->id)->count(), 'anlaşma açılmaz');
 
         $html = $this->page($this->party)->html();
-        $this->assertStringContainsString('🏷️ Özel fiyatlar', $html);
-        $this->assertStringContainsString('16,50 ₺/kgÖF', $html);
+        $this->assertStringContainsString('Özel fiyatlar (1)', $html);
+        $this->assertStringNotContainsString('🏷️ Özel fiyatlar', $html, 'kalemler sayfanın üstünde görünmez');
 
-        // Karttaki fiyat değişse de özel fiyat aynı; Değiştir yalnız fiyatı değiştirir.
+        // Varken: mevcutlar gelir; karttaki fiyat değişse de özel fiyat aynı; fiyatı değiştir.
         $this->barley->update(['default_price' => 18]);
         $this->assertSame(16.5, SpecialPrices::price($this->party->id, $this->barley->id));
-        $id = PartyPrice::where('party_id', $this->party->id)->value('id');
-        $this->page($this->party)->callAction('editSpecialPrice', ['unit_price' => '16,00'], ['price' => $id])->assertHasNoActionErrors();
+        $page = $this->page($this->party)->mountAction('specialPrices')
+            ->assertSet('mountedActions.0.data.prices', fn ($rows) => count($rows) === 1 && array_values($rows)[0]['unit_price'] === '16,50');
+        $key = array_key_first($page->get('mountedActions.0.data.prices'));
+        $page->set("mountedActions.0.data.prices.$key.unit_price", '16,00')->callMountedAction()->assertHasNoActionErrors();
         $this->assertSame(16.0, SpecialPrices::price($this->party->id, $this->barley->id));
         $this->assertSame(1, PartyPrice::where('party_id', $this->party->id)->count());
 
-        $this->page($this->party)->callAction('deleteSpecialPrice', arguments: ['price' => $id]);
+        // Aynı ürün iki kez olmaz; satır silinince özel fiyat silinir.
+        $this->expectsValidation(fn () => SpecialPrices::sync($this->party, [['product_id' => $this->barley->id, 'unit_price' => '1'], ['product_id' => $this->barley->id, 'unit_price' => '2']]));
+        $this->page($this->party)->mountAction('specialPrices')->set('mountedActions.0.data.prices', [])->callMountedAction();
         $this->assertNull(SpecialPrices::price($this->party->id, $this->barley->id));
-        $this->assertStringNotContainsString('Özel fiyatlar', $this->page($this->party)->html());
+        $this->assertStringNotContainsString('Özel fiyatlar (', $this->page($this->party)->html());
+    }
+
+    private function expectsValidation(\Closure $fn): void
+    {
+        try {
+            $fn();
+            $this->fail('doğrulama hatası bekleniyordu');
+        } catch (\Illuminate\Validation\ValidationException) {
+            $this->assertTrue(true);
+        }
     }
 
     public function test_sale_window_fills_the_special_price_only_for_that_party_and_past_sales_stay(): void

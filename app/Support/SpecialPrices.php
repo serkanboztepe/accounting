@@ -61,6 +61,37 @@ final class SpecialPrices
         return $prices->map(fn (PartyPrice $p) => ($p->product?->name ?? '—') . ' ' . Money::format((float) $p->unit_price) . ' ₺')->implode(', ');
     }
 
+    /**
+     * "Özel fiyatlar" penceresi tek seferde kaydeder: listede olan eklenir / fiyatı değişir, listeden çıkarılan silinir.
+     * Boş satır (ürün de fiyat da yok) yok sayılır. Aynı ürün iki kez yazılamaz.
+     *
+     * @param  array<int|string, array{product_id?: mixed, unit_price?: mixed}>  $rows
+     */
+    public static function sync(Party $party, array $rows): void
+    {
+        $rows = collect($rows)->reject(fn ($r) => empty($r['product_id']) && Money::parse($r['unit_price'] ?? null) <= 0)->values();
+        foreach ($rows as $r) {
+            if (empty($r['product_id'])) {
+                throw ValidationException::withMessages(['prices' => 'Fiyatı yazılan satırda ürün seç.']);
+            }
+            if (Money::parse($r['unit_price'] ?? null) <= 0) {
+                throw ValidationException::withMessages(['prices' => (\App\Models\Product::find($r['product_id'])?->name ?? 'Ürün') . ' için fiyat yaz.']);
+            }
+        }
+        if ($rows->pluck('product_id')->map(fn ($id) => (int) $id)->duplicates()->isNotEmpty()) {
+            throw ValidationException::withMessages(['prices' => 'Aynı ürün iki kez yazılmış.']);
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($party, $rows) {
+            $keep = $rows->pluck('product_id')->map(fn ($id) => (int) $id)->all();
+            // Silme tek tek (işlem geçmişine "Silindi" yazılsın).
+            PartyPrice::where('party_id', $party->id)->whereNotIn('product_id', $keep)->get()->each->delete();
+            foreach ($rows as $r) {
+                self::set($party, $r['product_id'], $r['unit_price']);
+            }
+        });
+    }
+
     /** Ekle ya da (aynı ürün varsa) fiyatını değiştir. */
     public static function set(Party $party, mixed $productId, mixed $price): PartyPrice
     {
