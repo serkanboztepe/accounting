@@ -115,7 +115,9 @@ class TradeLines
 
     /**
      * Klavyeyle satır gezme (23.12): miktar / fiyat / tutar kutusunda ↓ alttaki satırın aynı kutusuna, son satırda yeni ürün
-     * satırı açıp ürün seçimine; ↑ üstteki satıra. Satırdaki sil (çöp) düğmesinde de aynı (23.12). Ürünü seçilmemiş (boş) satırda ↑ o satırı kaldırıp üste çıkar (yanlışlıkla
+     * satırı açıp ürün seçimine; ↑ üstteki satıra. Satırdaki sil (çöp) düğmesinde de aynı. ← / → Tab gibi kutudan kutuya
+     * (ürün · miktar · birim fiyat · tutar · sil; satır sonunda sonraki satıra) — yazı kutusunda yalnız imleç baştayken ←,
+     * sondayken → geçer, yoksa imleç yazı içinde gezer (23.12). Ürünü seçilmemiş (boş) satırda ↑ o satırı kaldırıp üste çıkar (yanlışlıkla
      * açılan satır). Ürün listesi açıkken oklar listenin kendisinindir (dokunulmaz). Yakalama aşamasında dinlenir: ürün
      * kutusunun kendi ok davranışından önce.
      */
@@ -126,7 +128,8 @@ class TradeLines
 
     private const NAV_JS = <<<'JS'
 (e => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const k = e.key;
+    if (! ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(k)) return;
     const t = e.target;
     const tr = t.closest && t.closest('tr');
     const rows = () => [...$el.querySelectorAll(':scope > table > tbody > tr')];
@@ -135,9 +138,28 @@ class TradeLines
     const pick = tr.querySelector('.fi-select-input-btn');
     if ((pick && pick.getAttribute('aria-expanded') === 'true') || t.closest('[role=listbox]')) return;
     const td = t.closest('td'), col = Math.max(0, [...tr.children].indexOf(td));
-    const focusIn = (row, c) => { const el = row && row.children[c] && row.children[c].querySelector('input:not([type=hidden]), button, [tabindex]:not([tabindex=\'-1\'])'); if (el) { el.focus(); el.select && el.select(); } };
+    const sel = 'input:not([type=hidden]), button, [tabindex]:not([tabindex=\'-1\'])';
+    const has = (row, c) => !! (row && row.children[c] && row.children[c].querySelector(sel));
+    const focusIn = (row, c) => { const el = row && row.children[c] && row.children[c].querySelector(sel); if (el) { el.focus(); el.select && el.select(); } };
     const after = (cond, then) => { const w = setInterval(() => { if (cond()) { clearInterval(w); setTimeout(then, 50); } }, 50); setTimeout(() => clearInterval(w), 4000); };
-    if (e.key === 'ArrowUp' && i > 0 && tr.querySelector('.fi-select-input-placeholder')) {
+    const isInput = t instanceof HTMLInputElement, isButton = t instanceof HTMLButtonElement;
+    if (! isInput && ! isButton) return;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+        if (isInput) {
+            let a = null, b = null;
+            try { a = t.selectionStart; b = t.selectionEnd; } catch (_) {}
+            if (a !== null && k === 'ArrowLeft' && a > 0) return;
+            if (b !== null && k === 'ArrowRight' && b < t.value.length) return;
+        }
+        e.preventDefault(); e.stopPropagation();
+        const step = k === 'ArrowLeft' ? -1 : 1, n = tr.children.length;
+        for (let c = col + step; c >= 0 && c < n; c += step) { if (has(tr, c)) { focusIn(tr, c); return; } }
+        const other = all[i + step];
+        if (! other) return;
+        for (let c = step > 0 ? 0 : n - 1; c >= 0 && c < n; c += step) { if (has(other, c)) { focusIn(other, c); return; } }
+        return;
+    }
+    if (k === 'ArrowUp' && i > 0 && tr.querySelector('.fi-select-input-placeholder')) {
         e.preventDefault(); e.stopPropagation();
         const del = tr.querySelector('td:last-child button');
         if (! del) return;
@@ -146,11 +168,10 @@ class TradeLines
         after(() => rows().length < n, () => focusIn(rows()[i - 1], col));
         return;
     }
-    const numberBox = t instanceof HTMLInputElement && (t.type === 'number' || t.inputMode === 'decimal');
-    const rowButton = t instanceof HTMLButtonElement && ! t.classList.contains('fi-select-input-btn');
-    if (! numberBox && ! rowButton) return;
+    if (isButton && t.classList.contains('fi-select-input-btn')) return;
+    if (isInput && t.type !== 'number' && t.inputMode !== 'decimal') return;
     e.preventDefault();
-    if (e.key === 'ArrowUp') { focusIn(all[i - 1], col); return; }
+    if (k === 'ArrowUp') { focusIn(all[i - 1], col); return; }
     if (i < all.length - 1) { focusIn(all[i + 1], col); return; }
     const add = $el.querySelector(':scope > .fi-fo-table-repeater-add button');
     if (! add) return;
