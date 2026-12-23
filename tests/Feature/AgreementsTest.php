@@ -612,7 +612,8 @@ class AgreementsTest extends TestCase
             ->set('mountedActions.0.data.lines', ['x' => ['product_id' => $yem->id, 'quantity' => 4, 'unit_price' => '250,00', 'amount' => '1.000,00'],
                 'y' => ['product_id' => $yem->id, 'quantity' => 1, 'unit_price' => '500,00', 'amount' => '500,00']])
             ->assertMountedActionModalSee('Toplam: 1.500,00 ₺')
-            ->assertMountedActionModalSee('çuvalAT'); // birim ürün kartından, miktarın yanında bilgi
+            ->assertMountedActionModalSee('çuvalAT') // birim ürün kartından, miktarın yanında bilgi
+            ->assertMountedActionModalDontSee('Ürünsüz tutar'); // 23.12: kişi sayfası yeni satışta yok
     }
 
     public function test_stock_firm_windows_move_stock_and_agreement(): void

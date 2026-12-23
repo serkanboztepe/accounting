@@ -289,7 +289,7 @@ class EditParty extends EditRecord
             ->modalWidth('4xl')
             ->modalSubmitActionLabel('Kaydet')
             ->schema(fn (): array => array_merge(
-                $this->withAgreementTabs(Agreement::DIRECTION_SALE, SaleForm::components(withParty: false, dehydrateLines: true), keep: ['sale_date']),
+                $this->withAgreementTabs(Agreement::DIRECTION_SALE, SaleForm::components(withParty: false, dehydrateLines: true, manualAmount: false), keep: ['sale_date']),
                 [
                     // Faz 2 — peşin: işaretlenirse satış toplamı kadar tahsilat (alacak) aynı anda düşer.
                     Toggle::make('collected_now')->label('Tahsil edildi (peşin)')->default(false)->live(),

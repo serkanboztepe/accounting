@@ -36,7 +36,7 @@ class SaleForm
      * @param  bool  $dehydrateLines  Kalemler $data'ya girsin mi (Action closure'ı için true; CreateRecord için false).
      * @return array<int, \Filament\Schemas\Components\Component>
      */
-    public static function components(bool $withParty = true, bool $dehydrateLines = false): array
+    public static function components(bool $withParty = true, bool $dehydrateLines = false, bool $manualAmount = true): array
     {
         return array_values(array_filter([
             $withParty ? Select::make('party_id')
@@ -82,7 +82,8 @@ class SaleForm
                 ->live()
                 // Satışlar tezgahı açıkken ürünsüz satış olabilir (toplu ciro).
                 // "Anlaşmadan" sekmesinde kalem işaretliyse (cari Satış Yaptım) kalemsiz de kaydedilir.
-                ->minItems(fn (Get $get) => \App\Support\Features::salesDesk() || AgreementForm::anyTaken($get) ? 0 : 1)
+                // Ürünsüz tutar alanı yoksa (kişi sayfası Satış Yaptım) en az bir kalem gerekir.
+                ->minItems(fn (Get $get) => ($manualAmount && \App\Support\Features::salesDesk()) || AgreementForm::anyTaken($get) ? 0 : 1)
                 ->schema([
                     Select::make('product_id')
                         ->label('Ürün')
@@ -138,7 +139,9 @@ class SaleForm
                         ->live(debounce: 400),
                 ]),
 
-            \App\Support\Features::salesDesk() ? MoneyInput::make('manual_amount', 'Ürünsüz tutar')
+            // Kişi sayfasındaki yeni satışta yok (23.12 kullanıcı: gereksiz; panelden kullanan yoktu, Akkuş kasası WhatsApp'tan).
+            // Düzenleme penceresinde durur: eski ürünsüz satış açılabilsin.
+            $manualAmount && \App\Support\Features::salesDesk() ? MoneyInput::make('manual_amount', 'Ürünsüz tutar')
                 ->required(false)
                 ->live(debounce: 400)
                 ->helperText('Ürün seçmeden satış / toplu ciro.') : null,
