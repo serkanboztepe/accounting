@@ -442,7 +442,8 @@ class Sale extends Model
                 'entry_date'  => $this->sale_date,
                 'type'        => PartyLedgerEntry::TYPE_SALE,
                 'amount'      => $total,
-                'description' => 'Direkt satış #' . $this->id,
+                // Alışla aynı biçim (23.12: "Direkt satış" müşteriye anlamsızdı).
+                'description' => 'Satış #' . $this->id . ($this->notes ? ' — ' . str($this->notes)->limit(60) : ''),
             ],
         );
     }

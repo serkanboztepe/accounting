@@ -80,6 +80,12 @@ class SaleDiscountTest extends TestCase
 
         $row = collect(PartyStatement::build($this->party, ['detailed' => true])['rows'])->firstWhere('ledger_type', PartyLedgerEntry::TYPE_SALE);
         $this->assertContains('İndirim = −500,00 ₺', $row['lines']);
+        $sale = Sale::where('party_id', $this->party->id)->latest('id')->first();
+        $this->assertSame('Satış #' . $sale->id, $row['desc'], '23.12: "Direkt satış" yazmaz');
+        // Eski satırlar ("Direkt satış #N") gösterimde "Satış #N"; veri değişmez.
+        PartyLedgerEntry::where('sale_id', $sale->id)->update(['description' => 'Direkt satış #' . $sale->id]);
+        $old = collect(PartyStatement::build($this->party)['rows'])->firstWhere('ledger_type', PartyLedgerEntry::TYPE_SALE);
+        $this->assertSame('Satış #' . $sale->id, $old['desc']);
 
         $sale = Sale::where('party_id', $this->party->id)->latest('id')->first();
         $this->get(route('sale.print', $sale))->assertOk()
