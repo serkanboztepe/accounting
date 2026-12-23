@@ -2,25 +2,27 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Agreements\Pages\CreateAgreement;
+use App\Filament\Resources\Parties\Pages\EditParty;
 use App\Models\Agreement;
 use App\Models\Party;
-use App\Models\PartyLedgerEntry;
+use App\Models\PartyPrice;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\WhatsappPendingExpense;
 use App\Services\Agent\Ops\AgentProposal;
-use App\Support\AgreementBalances;
-use App\Support\AgreementDesk;
-use App\Support\AgreementPrices;
+use App\Services\Whatsapp\AgreementDraft;
 use App\Support\ModuleProfiles;
+use App\Support\SpecialPrices;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
- * Özel fiyat (23.12 Boztepe Ticaret: "Özalkan'a arpayı 16,50'ye vereceğim" — miktar yok, para yok). Yalnız fiyat sözü olan anlaşma
- * cari sayfasında tek satır; o kişiye satışta fiyat kendiliğinden 16,50 (panel + WhatsApp); başka kişiye karttaki 17.
+ * Özel fiyat (23.12 Boztepe Ticaret, party_prices): "Özalkan'a arpa 16,50" — anlaşma değil, kişi + ürün + fiyat.
+ * Kişi sayfasında tek satır (Değiştir / Sil); o kişiye satışta fiyat kendiliğinden gelir (panel + WhatsApp), başkasına karttaki.
  */
 class SpecialPriceTest extends TestCase
 {
@@ -34,8 +36,6 @@ class SpecialPriceTest extends TestCase
 
     private Product $barley;
 
-    private Agreement $deal;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -45,104 +45,95 @@ class SpecialPriceTest extends TestCase
         $this->other = Party::create(['name' => 'Özel Fiyat Testi Başka']);
         $kg = Unit::create(['name' => 'kgÖF', 'code' => 'KGOF']);
         $this->barley = Product::create(['name' => 'Özel Fiyat Testi Arpa', 'type' => Product::TYPE_PRODUCT, 'default_price' => 17, 'is_active' => true, 'unit_id' => $kg->id]);
-        $this->deal = AgreementDesk::create($this->party, ['direction' => Agreement::DIRECTION_SALE, 'title' => 'ARPA',
-            'lines' => [['product_id' => $this->barley->id, 'unit_price' => '16,50']]]);
     }
 
-    public function test_price_only_agreement_is_recognised_and_used_only_for_that_party(): void
+    private function page(Party $p)
     {
-        $this->assertTrue(AgreementPrices::isPriceOnly($this->deal->fresh()));
-        $this->assertSame(16.5, AgreementPrices::price($this->party->id, $this->barley->id));
-        $this->assertNull(AgreementPrices::price($this->other->id, $this->barley->id));
-
-        // Karttaki fiyat değişse de söz verilen fiyat aynı.
-        $this->barley->update(['default_price' => 18]);
-        $this->assertSame(16.5, AgreementPrices::price($this->party->id, $this->barley->id));
+        return Livewire::test(EditParty::class, ['record' => $p->getRouteKey()]);
     }
 
-    public function test_party_page_shows_one_line_instead_of_the_agreement_boxes(): void
+    public function test_add_change_delete_from_party_page(): void
     {
-        $html = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])->html();
+        $this->page($this->party)->callAction('addSpecialPrice', ['product_id' => $this->barley->id, 'unit_price' => '16,50'])->assertHasNoActionErrors();
+        $this->assertSame(16.5, SpecialPrices::price($this->party->id, $this->barley->id));
+        $this->assertNull(SpecialPrices::price($this->other->id, $this->barley->id));
+        $this->assertSame(0, Agreement::where('party_id', $this->party->id)->count(), 'anlaşma açılmaz');
 
+        $html = $this->page($this->party)->html();
         $this->assertStringContainsString('🏷️ Özel fiyatlar', $html);
         $this->assertStringContainsString('16,50 ₺/kgÖF', $html);
-        $this->assertStringNotContainsString('Yapılacak iş', $html, 'sıfırlı anlaşma kutuları çıkmaz');
+
+        // Karttaki fiyat değişse de özel fiyat aynı; Değiştir yalnız fiyatı değiştirir.
+        $this->barley->update(['default_price' => 18]);
+        $this->assertSame(16.5, SpecialPrices::price($this->party->id, $this->barley->id));
+        $id = PartyPrice::where('party_id', $this->party->id)->value('id');
+        $this->page($this->party)->callAction('editSpecialPrice', ['unit_price' => '16,00'], ['price' => $id])->assertHasNoActionErrors();
+        $this->assertSame(16.0, SpecialPrices::price($this->party->id, $this->barley->id));
+        $this->assertSame(1, PartyPrice::where('party_id', $this->party->id)->count());
+
+        $this->page($this->party)->callAction('deleteSpecialPrice', arguments: ['price' => $id]);
+        $this->assertNull(SpecialPrices::price($this->party->id, $this->barley->id));
+        $this->assertStringNotContainsString('Özel fiyatlar', $this->page($this->party)->html());
     }
 
-    public function test_sale_window_fills_the_special_price_for_that_party(): void
+    public function test_sale_window_fills_the_special_price_only_for_that_party_and_past_sales_stay(): void
     {
-        $sale = fn (Party $p) => \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $p->getRouteKey()])
-            ->mountAction('newSale')
+        SpecialPrices::set($this->party, $this->barley->id, '16,50');
+        $sale = fn (Party $p) => $this->page($p)->mountAction('newSale')
             ->set('mountedActions.0.data.lines', ['x' => ['product_id' => null, 'quantity' => 500]])
             ->set('mountedActions.0.data.lines.x.product_id', $this->barley->id);
 
         $page = $sale($this->party);
         $page->assertSet('mountedActions.0.data.lines.x.unit_price', '16,50')
             ->assertSet('mountedActions.0.data.lines.x.amount', '8.250,00')
-            ->assertMountedActionModalSee('özel fiyat');
+            ->assertMountedActionModalSee('özel fiyat')
+            ->assertMountedActionModalDontSee('Anlaşmadan');
         $page->callMountedAction()->assertHasNoActionErrors();
-        $this->assertEqualsWithDelta(8250, (float) Sale::where('party_id', $this->party->id)->latest('id')->value('total_amount'), 0.01);
+        $saleId = Sale::where('party_id', $this->party->id)->latest('id')->value('id');
+        $this->assertEqualsWithDelta(8250, (float) Sale::find($saleId)->total_amount, 0.01);
 
         $sale($this->other)->assertSet('mountedActions.0.data.lines.x.unit_price', '17,00');
+
+        // Fiyat değişse / silinse de yapılmış satış aynen.
+        SpecialPrices::set($this->party, $this->barley->id, '15,00');
+        PartyPrice::where('party_id', $this->party->id)->delete();
+        $this->assertEqualsWithDelta(8250, (float) Sale::find($saleId)->total_amount, 0.01);
     }
 
-    /** 23.12 canlı: satış "Anlaşmadan" sekmesinden yapılınca kutular geri gelmişti. Sekme fiyat sözünü göstermez; bağlı satış olsa da tek satır kalır. */
-    public function test_agreement_tab_hides_price_only_deal_and_a_linked_sale_keeps_it_one_line(): void
+    public function test_price_only_agreement_page_saves_a_special_price_instead(): void
     {
-        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
-            ->mountAction('newSale')
-            ->assertMountedActionModalDontSee('Anlaşmadan');
+        Livewire::test(CreateAgreement::class)
+            ->set('data.party_id', $this->party->id)
+            ->set('data.direction', Agreement::DIRECTION_SALE)
+            ->set('data.lines', [['product_id' => $this->barley->id, 'unit_price' => '16,50']])
+            ->call('save');
 
-        // Eski yoldan bağlanmış satış (canlıdaki Satış #3 gibi): kalem anlaşma kalemine bağlı.
-        $sale = Sale::create(['party_id' => $this->party->id, 'sale_date' => now()]);
-        $sale->rebuildFromLines([['product_id' => $this->barley->id, 'quantity' => 500, 'unit_price' => '16,50',
-            'agreement_item_id' => $this->deal->items()->value('id')]]);
-        $this->assertTrue(AgreementPrices::isPriceOnly($this->deal->fresh()));
+        $this->assertSame(16.5, SpecialPrices::price($this->party->id, $this->barley->id));
+        $this->assertSame(0, Agreement::where('party_id', $this->party->id)->count());
 
-        $html = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])->html();
-        $this->assertStringContainsString('🏷️ Özel fiyatlar', $html);
-        $this->assertStringNotContainsString('Yapılacak iş', $html);
+        // Miktarlı anlaşma eskisi gibi anlaşma.
+        Livewire::test(CreateAgreement::class)
+            ->set('data.party_id', $this->party->id)
+            ->set('data.direction', Agreement::DIRECTION_SALE)
+            ->set('data.lines', [['product_id' => $this->barley->id, 'quantity' => 100, 'unit_price' => '16,00']])
+            ->call('save');
+        $this->assertSame(1, Agreement::where('party_id', $this->party->id)->count());
     }
 
-    /** 23.12 canlı: kapatınca büyük kutu geri geliyordu. Kaldır: satış yapıldıysa kapatır, yapılmadıysa siler; ikisinde de sayfadan kalkar. */
-    public function test_removing_or_closing_the_price_hides_it_and_stops_the_price(): void
+    public function test_whatsapp_price_only_agreement_becomes_special_price(): void
     {
-        $sale = Sale::create(['party_id' => $this->party->id, 'sale_date' => now()]);
-        $sale->rebuildFromLines([['product_id' => $this->barley->id, 'quantity' => 500, 'unit_price' => '16,50',
-            'agreement_item_id' => $this->deal->items()->value('id')]]);
+        [$text] = AgreementDraft::commit(['party_id' => $this->party->id, 'agreement_direction' => 'sale',
+            'agreement_items' => [['description' => 'Özel Fiyat Testi Arpa', 'product_id' => $this->barley->id, 'quantity' => null,
+                'unit_price' => 16.5, 'amount' => null, 'unit' => null, 'free' => false]]]);
 
-        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])
-            ->callAction('removeSpecialPrice', arguments: ['agreement' => $this->deal->id]);
-        $this->assertSame(Agreement::STATUS_CLOSED, $this->deal->fresh()->status, 'satış yapılmış söz silinmez, kapanır');
-        $this->assertNull(AgreementPrices::price($this->party->id, $this->barley->id));
-        $this->assertEqualsWithDelta(8250, (float) $sale->fresh()->total_amount, 0.01, 'satış aynen');
-
-        $html = \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->party->getRouteKey()])->html();
-        $this->assertStringNotContainsString('Özel fiyatlar', $html);
-        $this->assertStringNotContainsString('Yapılacak iş', $html, 'kapatılan söz büyük kutuya dönmez');
-
-        // Satış yapılmamış söz: silinir.
-        $fresh = AgreementDesk::create($this->other, ['direction' => Agreement::DIRECTION_SALE, 'title' => 'ARPA',
-            'lines' => [['product_id' => $this->barley->id, 'unit_price' => '16,00']]]);
-        \Livewire\Livewire::test(\App\Filament\Resources\Parties\Pages\EditParty::class, ['record' => $this->other->getRouteKey()])
-            ->callAction('removeSpecialPrice', arguments: ['agreement' => $fresh->id]);
-        $this->assertNull(Agreement::find($fresh->id));
-    }
-
-    public function test_price_only_agreement_is_not_offered_for_payments(): void
-    {
-        $this->assertSame([], AgreementBalances::choices($this->party, PartyLedgerEntry::TYPE_COLLECTION));
-
-        // Miktarlı anlaşma varsa o seçenek olur, fiyat sözü yine olmaz.
-        AgreementDesk::create($this->party, ['direction' => Agreement::DIRECTION_SALE, 'title' => 'YEM',
-            'lines' => [['product_id' => $this->barley->id, 'quantity' => 100, 'unit_price' => '16,00']]]);
-        $labels = array_column(AgreementBalances::choices($this->party, PartyLedgerEntry::TYPE_COLLECTION), 'label');
-        $this->assertNotContains(AgreementBalances::label($this->deal->fresh()), $labels);
-        $this->assertCount(2, $labels, 'YEM + Diğer');
+        $this->assertStringContainsString('Özel fiyat kaydedildi', $text);
+        $this->assertSame(16.5, SpecialPrices::price($this->party->id, $this->barley->id));
+        $this->assertSame(0, Agreement::where('party_id', $this->party->id)->count());
     }
 
     public function test_whatsapp_sale_uses_the_special_price(): void
     {
+        SpecialPrices::set($this->party, $this->barley->id, '16,50');
         WhatsappPendingExpense::where('phone', self::PHONE)->update(['status' => 'superseded']);
         $p = AgentProposal::propose(self::PHONE, [['type' => 'record', 'entry' => ['kind' => 'trade_sale', 'party_id' => $this->party->id, 'amount' => 0,
             'items' => [['description' => 'Özel Fiyat Testi Arpa', 'product_id' => $this->barley->id, 'quantity' => 500, 'unit_price' => null, 'amount' => null]]]]], 'test');

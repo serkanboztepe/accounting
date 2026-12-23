@@ -50,7 +50,7 @@ class TradeLines
                         // Alışta satış fiyatı DEĞİL alış fiyatı (son alış / karttaki alış fiyatı).
                         $price = $product ? ($direction === 'in' ? $product->buyPrice()
                             // Satışta o kişiye söz verilen fiyat (özel fiyat) önce (23.12).
-                            : (\App\Support\AgreementPrices::price($get('../../party_id'), $product->id) ?? $product->default_price)) : null;
+                            : (\App\Support\SpecialPrices::price($get('../../party_id'), $product->id) ?? $product->default_price)) : null;
                         if ($price !== null) {
                             $set('unit_price', Money::format((float) $price));
                             self::recalc($get, $set);
@@ -277,7 +277,7 @@ JS;
     /** Birim fiyatın altında "özel fiyat" notu: o kişiye söz verilen fiyat uygulanıyorsa (23.12). */
     public static function specialPriceHint(mixed $partyId, mixed $productId, mixed $unitPrice): ?string
     {
-        $special = \App\Support\AgreementPrices::price($partyId ? (int) $partyId : null, $productId);
+        $special = \App\Support\SpecialPrices::price($partyId ? (int) $partyId : null, $productId);
         if ($special === null) {
             return null;
         }

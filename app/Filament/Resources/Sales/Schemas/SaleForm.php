@@ -112,7 +112,7 @@ class SaleForm
                         ->afterStateUpdated(function (Get $get, Set $set, $state) use ($partyId) {
                             $product = $state ? Product::find($state) : null;
                             // O kişiye söz verilen fiyat (özel fiyat) varsa o, yoksa karttaki fiyat (23.12).
-                            $price = $product ? (\App\Support\AgreementPrices::price($partyId ?? $get('../../party_id'), $product->id)
+                            $price = $product ? (\App\Support\SpecialPrices::price($partyId ?? $get('../../party_id'), $product->id)
                                 ?? ($product->default_price !== null ? (float) $product->default_price : null)) : null;
                             if ($price !== null) {
                                 $set('unit_price', Money::format($price));

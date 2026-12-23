@@ -743,6 +743,14 @@ class AgreementDraft
         if ($projectId === null && ! empty($d['project_name'])) {
             $projectId = \App\Models\Project::firstOrCreate(['name' => trim($d['project_name'])], ['status' => 'active'])->id;
         }
+        // Yalnız fiyat (miktar / para yok) → anlaşma değil özel fiyat (23.12 Boztepe Ticaret; yalnız ürünlü satış yapan firmada).
+        $prices = \App\Support\SpecialPrices::fromAgreement($party, $isSale ? Agreement::DIRECTION_SALE : Agreement::DIRECTION_PURCHASE, $lines,
+            ! empty($d['agreement_payments']));
+        if ($prices !== null) {
+            return ['✅ Özel fiyat kaydedildi: *' . \App\Support\SpecialPrices::describe($prices->each->load('product')) . '*'
+                . "\n" . $party->name . '\'a satışta bu fiyat kendiliğinden gelir.',
+                (new Agreement(['party_id' => $party->id]))->setRelation('party', $party)];
+        }
         $agreement = AgreementDesk::create($party, [
             'direction'      => $isSale ? Agreement::DIRECTION_SALE : Agreement::DIRECTION_PURCHASE,
             'agreement_date' => self::date($d['date'] ?? null) ?? now()->toDateString(),

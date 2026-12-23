@@ -57,7 +57,18 @@ class CreateAgreement extends Page implements HasSchemas
     {
         $data = $this->form->getState();
         try {
-            $agreement = AgreementDesk::create(Party::findOrFail($data['party_id']), $data);
+            // Yalnız fiyat (miktar / para yok) → anlaşma değil özel fiyat (23.12 Boztepe Ticaret).
+            $party = Party::findOrFail($data['party_id']);
+            $prices = \App\Support\SpecialPrices::fromAgreement($party, $data['direction'] ?? null, $data['lines'] ?? [],
+                ! empty($data['advance']) || \App\Support\Money::parse($data['budget'] ?? null) > 0);
+            if ($prices !== null) {
+                Notification::make()->success()->title('Özel fiyat olarak kaydedildi: ' . \App\Support\SpecialPrices::describe($prices->each->load('product')))
+                    ->body('Miktar ve para olmadığı için anlaşma açılmadı. Bu kişiye satışta bu fiyat kendiliğinden gelir.')->send();
+                $this->redirect(PartyResource::getUrl('edit', ['record' => $party->id]));
+
+                return;
+            }
+            $agreement = AgreementDesk::create($party, $data);
         } catch (ValidationException $e) {
             Notification::make()->danger()->title(collect($e->errors())->flatten()->first())->send();
 

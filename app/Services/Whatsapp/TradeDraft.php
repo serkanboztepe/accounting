@@ -299,11 +299,11 @@ class TradeDraft
                     $new => null,
                     $isPurchase => $product->buyPrice($partyId),
                     // Satışta o kişiye söz verilen fiyat (özel fiyat, 23.12) karttaki fiyattan önce.
-                    default => \App\Support\AgreementPrices::price($partyId, $product->id)
+                    default => \App\Support\SpecialPrices::price($partyId, $product->id)
                         ?? ($product->default_price !== null ? (float) $product->default_price : null),
                 };
                 $special = ! $new && ! $isPurchase && $price === null && $amount === null
-                    && \App\Support\AgreementPrices::price($partyId, $product->id) !== null;
+                    && \App\Support\SpecialPrices::price($partyId, $product->id) !== null;
                 // Fiyat ya da tutar söylendiyse (ikisi birden de olabilir) öncekiyle karşılaştır: "fiyat değişti".
                 $said = $price !== null || $amount !== null;
                 if ($amount === null && $qty !== null) {

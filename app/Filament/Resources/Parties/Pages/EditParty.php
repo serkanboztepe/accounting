@@ -684,22 +684,82 @@ class EditParty extends EditRecord
             });
     }
 
-    /** Özel fiyatı kaldır (23.12): bu fiyattan satış yapıldıysa söz kapatılır (satışlar aynen kalır), yapılmadıysa silinir. */
-    public function removeSpecialPriceAction(): Action
+    // ── Özel fiyat (23.12, party_prices): kişiye söz verilen satış fiyatı; anlaşma değil. İş mantığı SpecialPrices'ta. ──
+
+    /** 🏷️ Özel fiyat ekle: ürün + fiyat (ürünün zaten özel fiyatı varsa fiyatı değişir). */
+    public function addSpecialPriceAction(): Action
     {
-        return Action::make('removeSpecialPrice')
-            ->requiresConfirmation()
-            ->modalHeading(fn (array $arguments): string => 'Özel fiyatı kaldır · ' . ($this->agreementArg($arguments)?->title ?? ''))
-            ->modalDescription('Bu kişiye satışta artık ürün kartındaki fiyat gelir. Bu fiyattan yapılmış satışlar olduğu gibi kalır.')
-            ->modalSubmitActionLabel('Kaldır')
-            ->color('danger')
-            ->action(function (array $arguments): void {
-                $agreement = $this->agreementArg($arguments);
-                if (! $agreement || ! \App\Support\AgreementPrices::isPriceDeal($agreement)) {
+        return Action::make('addSpecialPrice')
+            ->modalHeading(fn (): string => '🏷️ Özel fiyat · ' . $this->record->name)
+            ->modalDescription('Bu kişiye satışta bu ürünü seçince fiyat kendiliğinden gelir. Yapılmış satışlar değişmez.')
+            ->modalSubmitActionLabel('Kaydet')
+            ->modalWidth('md')
+            ->schema([
+                Select::make('product_id')
+                    ->label('Ürün')
+                    ->options(fn () => \App\Models\Product::active()->orderBy('name')->pluck('name', 'id'))
+                    ->searchable()
+                    ->required()
+                    ->live()
+                    ->afterStateUpdated(function ($state, Set $set): void {
+                        $price = \App\Support\SpecialPrices::price($this->record->id, $state)
+                            ?? \App\Models\Product::find($state)?->default_price;
+                        $set('unit_price', $price !== null ? Money::format((float) $price) : null);
+                    }),
+                MoneyInput::make('unit_price', 'Özel fiyat')
+                    ->required()
+                    ->helperText(fn (Get $get) => ($p = \App\Models\Product::find($get('product_id'))) && $p->default_price !== null
+                        ? 'Karttaki fiyat ' . Money::format((float) $p->default_price) . ' ₺' : null),
+            ])
+            ->action(function (array $data, Action $action): void {
+                try {
+                    \App\Support\SpecialPrices::set($this->record, $data['product_id'] ?? null, $data['unit_price'] ?? null);
+                } catch (ValidationException $e) {
+                    Notification::make()->danger()->title(collect($e->errors())->flatten()->first())->send();
+                    $action->halt();
+                }
+                Notification::make()->success()->title('Özel fiyat kaydedildi')->send();
+            });
+    }
+
+    /** ✏️ Özel fiyatı değiştir: yalnız fiyat; sonraki satışlara gelir. */
+    public function editSpecialPriceAction(): Action
+    {
+        $price = fn (array $arguments) => \App\Models\PartyPrice::with('product')->where('party_id', $this->record->id)->find($arguments['price'] ?? null);
+
+        return Action::make('editSpecialPrice')
+            ->modalHeading(fn (array $arguments): string => '🏷️ Özel fiyat · ' . ($price($arguments)?->product?->name ?? ''))
+            ->modalDescription('Yeni fiyat bundan sonraki satışlara gelir. Yapılmış satışlar değişmez.')
+            ->modalSubmitActionLabel('Kaydet')
+            ->modalWidth('md')
+            ->fillForm(fn (array $arguments): array => ['unit_price' => ($p = $price($arguments)) ? Money::format((float) $p->unit_price) : null])
+            ->schema([MoneyInput::make('unit_price', 'Özel fiyat')->required()])
+            ->action(function (array $arguments, array $data, Action $action) use ($price): void {
+                $p = $price($arguments);
+                if (! $p) {
                     return;
                 }
-                $agreement->hasDeliveries() ? AgreementDesk::close($agreement) : AgreementDesk::delete($agreement);
+                try {
+                    \App\Support\SpecialPrices::set($this->record, $p->product_id, $data['unit_price'] ?? null);
+                } catch (ValidationException $e) {
+                    Notification::make()->danger()->title(collect($e->errors())->flatten()->first())->send();
+                    $action->halt();
+                }
             });
+    }
+
+    /** ✕ Özel fiyatı sil: bu kişiye de karttaki fiyat gelir; yapılmış satışlar değişmez. */
+    public function deleteSpecialPriceAction(): Action
+    {
+        $price = fn (array $arguments) => \App\Models\PartyPrice::with('product')->where('party_id', $this->record->id)->find($arguments['price'] ?? null);
+
+        return Action::make('deleteSpecialPrice')
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments): string => 'Özel fiyatı sil · ' . ($price($arguments)?->product?->name ?? ''))
+            ->modalDescription('Bu kişiye satışta artık ürün kartındaki fiyat gelir. Yapılmış satışlar değişmez.')
+            ->modalSubmitActionLabel('Sil')
+            ->color('danger')
+            ->action(fn (array $arguments) => $price($arguments)?->delete());
     }
 
     /** Anlaşmayı sil (yalnız teslimatı yoksa). */
@@ -780,26 +840,15 @@ class EditParty extends EditRecord
     private function getAgreementCards(): array
     {
         if (! \App\Support\Features::agreements()) {
-            return ['active' => [], 'archived' => [], 'totals' => [], 'prices' => []];
+            return ['active' => [], 'archived' => [], 'totals' => []];
         }
         $data = \App\Support\AgreementBalances::forParty($this->record);
-        // Yalnız fiyat sözü (miktar / para yok) büyük kutuda değil "Özel fiyatlar" satırında (23.12 Boztepe Ticaret).
-        // Kapatılmış fiyat sözü hiç görünmez (23.12: kapatınca büyük kutu geri geliyordu).
-        [$priceOnly, $rows] = collect($data['rows'])->partition(fn ($r) => \App\Support\AgreementPrices::isPriceDeal($r['agreement']));
-        $data['rows'] = $rows->values()->all();
-        // Fiyat sözünden yapılan satışlar kutularda "anlaşma dışı" sayılır (bakiye kaybolmasın).
-        foreach ($priceOnly as $r) {
-            $data['other'][Agreement::DIRECTION_SALE] += $r['balance'];
-            $data['other'][Agreement::DIRECTION_PURCHASE] -= $r['balance'];
-        }
+        $rows = collect($data['rows']);
 
         return [
             'active'   => $rows->reject(fn ($r) => $r['archived'])->values()->all(),
             'archived' => $rows->filter(fn ($r) => $r['archived'])->values()->all(),
-            'totals'   => $rows->isEmpty() ? [] : \App\Support\AgreementBalances::totals($data),
-            'prices'   => $priceOnly->filter(fn ($r) => $r['agreement']->status === Agreement::STATUS_OPEN)
-                ->flatMap(fn ($r) => $r['agreement']->items->map(fn ($i) => ['agreement' => $r['agreement'], 'item' => $i]))
-                ->values()->all(),
+            'totals'   => \App\Support\AgreementBalances::totals($data),
         ];
     }
 
@@ -1382,6 +1431,7 @@ class EditParty extends EditRecord
             'invoices'         => $this->getInvoiceRows(),
             'checks'           => $this->getCheckRows(),
             'agreements'       => $this->getAgreementCards(),
+            'specialPrices'    => \App\Support\SpecialPrices::forParty($this->record->id)->values()->all(),
             // "Bağla" düğmesi yalnız o yönde seçilecek anlaşma varsa.
             'linkableTypes'    => \App\Support\Features::agreements() ? array_values(array_filter(
                 [PartyLedgerEntry::TYPE_PAYMENT, PartyLedgerEntry::TYPE_COLLECTION],
