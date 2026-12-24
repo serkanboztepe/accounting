@@ -40,13 +40,13 @@ class StockMovementsRelationManager extends RelationManager
                 TextColumn::make('direction')
                     ->label('Yön')
                     ->badge()
-                    ->formatStateUsing(fn (?string $s) => StockMovement::DIRECTION_LABELS[$s] ?? $s)
-                    ->color(fn (?string $s) => $s === StockMovement::DIRECTION_IN ? 'success' : 'danger'),
+                    ->formatStateUsing(fn (?string $state) => StockMovement::DIRECTION_LABELS[$state] ?? $state)
+                    ->color(fn (?string $state) => $state === StockMovement::DIRECTION_IN ? 'success' : 'danger'),
 
                 TextColumn::make('reason')
                     ->label('Sebep')
                     ->badge()
-                    ->formatStateUsing(fn (?string $s) => StockMovement::REASON_LABELS[$s] ?? $s),
+                    ->formatStateUsing(fn (?string $state) => StockMovement::REASON_LABELS[$state] ?? $state),
 
                 TextColumn::make('quantity')
                     ->label('Miktar')
