@@ -714,6 +714,7 @@ class EditParty extends EditRecord
                         Select::make('product_id')
                             ->options(fn () => \App\Models\Product::active()->orderBy('name')->pluck('name', 'id'))
                             ->searchable()
+                            ->selectablePlaceholder(false) // × yok: Tab ürün → fiyat tek basışta (satıştaki gibi)
                             ->live()
                             ->afterStateUpdated(function ($state, Get $get, Set $set): void {
                                 if (Money::parse($get('unit_price')) <= 0 && ($p = \App\Models\Product::find($state)) && $p->default_price !== null) {
@@ -726,6 +727,7 @@ class EditParty extends EditRecord
                     ])
                     ->reorderable(false)
                     ->defaultItems(0)
+                    ->extraAttributes(\App\Support\Forms\TradeLines::keyboardNav()) // yön tuşları / Enter: satış kalemleriyle aynı
                     ->addActionLabel('+ Özel fiyat ekle'),
             ])
             ->action(function (array $data, Action $action): void {

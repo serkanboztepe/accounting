@@ -52,6 +52,14 @@ class SpecialPriceTest extends TestCase
         return Livewire::test(EditParty::class, ['record' => $p->getRouteKey()]);
     }
 
+    public function test_window_has_sale_keyboard_navigation_and_no_clear_button(): void
+    {
+        $this->page($this->party)->mountAction('specialPrices')
+            ->assertMountedActionModalSeeHtml('x-on:keydown.capture')
+            ->assertMountedActionModalSeeHtml('canSelectPlaceholder: false') // × yok: Tab tek basışta fiyata geçer
+            ->assertMountedActionModalDontSeeHtml('canSelectPlaceholder: true');
+    }
+
     public function test_window_creates_when_empty_lists_when_present_and_syncs(): void
     {
         // Yokken: boş bir satırla oluşturma; sayfada ayrı satır yok.
