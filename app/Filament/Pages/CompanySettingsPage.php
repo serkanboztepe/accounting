@@ -97,12 +97,69 @@ class CompanySettingsPage extends Page implements HasSchemas
     protected function getHeaderActions(): array
     {
         return [
+            $this->passwordAction(),
             $this->cariPinAction(),
             Action::make('save')
                 ->label('Kaydet')
                 ->icon(Heroicon::OutlinedCheck)
                 ->action('save'),
         ];
+    }
+
+    /**
+     * Kullanıcının kendi giriş şifresi (25.12): mevcut şifre şart, 5 yanlışta 5 dk bekleme. E-posta değişmez (giriş firmayı
+     * e-postadan bulur — hub'dan). Şifre yalnız bu firmanın kullanıcısında değişir; İşlem Geçmişi'ne User kaydı iz bırakır
+     * (şifrenin kendisi değil). AuthenticateSession: bu oturumun izi yenilenir, diğer cihazlardaki oturumlar kapanır.
+     */
+    private function passwordAction(): Action
+    {
+        $key = fn (): string => 'own-password:' . (\App\Tenancy\Tenancy::current()?->id ?? 0) . ':' . auth()->id();
+        $input = fn (string $name, string $label, string $autocomplete) => TextInput::make($name)
+            ->label($label)
+            ->password()
+            ->revealable()
+            ->required()
+            ->extraInputAttributes(['autocomplete' => $autocomplete]);
+
+        return Action::make('ownPassword')
+            ->label('Giriş şifresi')
+            ->icon(Heroicon::OutlinedKey)
+            ->color('gray')
+            ->modalHeading('Giriş şifreni değiştir')
+            ->modalDescription('Panele girerken kullandığın şifre. Değişince başka cihazlardaki açık oturumlar kapanır.')
+            ->modalSubmitActionLabel('Değiştir')
+            ->modalWidth('md')
+            ->schema([
+                $input('current_password', 'Şu anki şifre', 'current-password')
+                    ->rule(fn () => function (string $attribute, $value, Closure $fail) use ($key) {
+                        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($key(), 5)) {
+                            $fail('Çok fazla yanlış deneme. ' . ceil(\Illuminate\Support\Facades\RateLimiter::availableIn($key()) / 60) . ' dakika sonra tekrar dene.');
+
+                            return;
+                        }
+                        if (! \Illuminate\Support\Facades\Hash::check((string) $value, (string) auth()->user()->getAuthPassword())) {
+                            \Illuminate\Support\Facades\RateLimiter::hit($key(), 300);
+                            $fail('Şu anki şifre yanlış.');
+                        }
+                    }),
+                $input('password', 'Yeni şifre', 'new-password')
+                    ->minLength(8)
+                    ->different('current_password')
+                    ->validationMessages(['min' => 'Yeni şifre en az 8 karakter olmalı.', 'different' => 'Yeni şifre eskisiyle aynı olamaz.']),
+                $input('password_confirmation', 'Yeni şifre (tekrar)', 'new-password')
+                    ->same('password')
+                    ->validationMessages(['same' => 'İki şifre aynı değil.']),
+            ])
+            ->action(function (array $data) use ($key): void {
+                $user = auth()->user();
+                $user->update(['password' => $data['password']]);
+                \Illuminate\Support\Facades\RateLimiter::clear($key());
+                if (request()->hasSession()) {
+                    request()->session()->put('password_hash_' . \Filament\Facades\Filament::getAuthGuard(), $user->fresh()->getAuthPassword());
+                }
+
+                Notification::make()->success()->title('Şifren değişti')->body('Bir sonraki girişte yeni şifreni kullan.')->send();
+            });
     }
 
     /** Cari kilidi PIN'i — sadece CARI_LOCK açık kurulumlarda. Değiştirmek için mevcut PIN şart. */
