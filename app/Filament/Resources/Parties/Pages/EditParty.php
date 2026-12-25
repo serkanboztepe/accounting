@@ -751,6 +751,7 @@ class EditParty extends EditRecord
                         ->modalSubmitActionLabel('Evet, sil'))
                     ->reorderable(false)
                     ->defaultItems(0)
+                    ->extraAttributes(\App\Support\Forms\TradeLines::keyboardNav()) // yön tuşları / Enter: satış kalemleriyle aynı
                     ->addActionLabel('+ ' . Labels::project() . ' ekle'),
             ])
             ->action(function (array $data, Action $action): void {
