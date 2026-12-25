@@ -67,6 +67,13 @@
                     Özel fiyatlar{{ $specialPriceCount ? ' (' . $specialPriceCount . ')' : '' }}
                 </x-filament::button>
             @endif
+            @if (\App\Support\Features::places())
+                {{-- Müşterinin şantiyeleri (25.12): satışta yalnız bunlar; ekle / tamamla / sil --}}
+                <x-filament::button color="gray" icon="heroicon-o-map-pin"
+                    wire:click="mountAction('sites')">
+                    {{ \App\Support\Labels::projects() }}{{ $siteCount ? ' (' . $siteCount . ')' : '' }}
+                </x-filament::button>
+            @endif
             @endif
             @if ($party->buysFrom() && $party->kind !== \App\Models\Party::KIND_EMPLOYEE)
             @if (\App\Support\Features::stockPurchases())

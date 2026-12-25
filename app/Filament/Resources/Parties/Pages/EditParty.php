@@ -122,6 +122,9 @@ class EditParty extends EditRecord
     /** Ödeme tarihi alanı yalnız satış ve alış satırlarında (tahsilat/ödeme paranın kendisi). */
     private const DUE_DATE_TYPES = [PartyLedgerEntry::TYPE_SALE, PartyLedgerEntry::TYPE_PURCHASE];
 
+    /** Yalnız satışta modunda şantiye seçilen hareketler (25.12). */
+    private const SITE_TYPES = [PartyLedgerEntry::TYPE_SALE, PartyLedgerEntry::TYPE_COLLECTION, PartyLedgerEntry::TYPE_SALE_RETURN];
+
     /**
      * Elle cari hareketi için ortak form alanları (yön/tip yok — tip butondan gelir).
      * $type null → düzenleme: alan hep var, satırın tipine göre (gizli 'type' alanı) görünür; yoksa
@@ -156,12 +159,16 @@ class EditParty extends EditRecord
                 ->afterStateUpdated(fn (Get $get, Set $set) => $type === PartyLedgerEntry::TYPE_PAYMENT
                     ? AgreementPaymentChoice::autoSelect($get, $set, $this->record, PartyLedgerEntry::TYPE_PAYMENT) : null),
 
-            Select::make('project_id')
-                ->label(Labels::project() . ' (opsiyonel)')
-                ->options(fn () => Project::orderBy('name')->pluck('name', 'id'))
-                ->searchable()
-                ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
-                ->visible(fn () => \App\Support\Features::places()),
+            // Yalnız satışta (25.12): satış / tahsilatta müşterinin şantiyesi (boş = Genel, "+" ile aç); alış / ödemede yer yok.
+            \App\Support\Features::placesSalesOnly()
+                ? \App\Support\Forms\SiteSelect::make('project_id', fn () => $this->record->id, 'Boş = Genel.')
+                    ->visible(fn (Get $get) => in_array($type ?? $get('type'), self::SITE_TYPES, true))
+                : Select::make('project_id')
+                    ->label(Labels::project() . ' (opsiyonel)')
+                    ->options(fn () => Project::orderBy('name')->pluck('name', 'id'))
+                    ->searchable()
+                    ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
+                    ->visible(fn () => \App\Support\Features::places()),
 
             TextInput::make('description')
                 ->label('Açıklama')
@@ -408,7 +415,7 @@ class EditParty extends EditRecord
                     ->options(fn () => Project::whereNotIn('status', ['cancelled'])->orderBy('name')->pluck('name', 'id'))
                     ->placeholder('Genel')
                     ->helperText(fn () => \App\Support\Features::placeCost() ? 'Alışın maliyeti bu yere yazılır (ürünler stoğa da girer).' : 'Ürünsüz alışın maliyeti bu şubeye yazılır.')
-                    ->visible(fn (Get $get) => \App\Support\Features::places() && (\App\Support\Features::placeCost() || empty($get('lines')))),
+                    ->visible(fn (Get $get) => \App\Support\Features::placesOnCosts() && (\App\Support\Features::placeCost() || empty($get('lines')))),
                 MoneyInput::make('manual_amount', 'Ürünsüz tutar')
                     ->required(false)
                     ->helperText('Ürün seçmeden alış (ör. nakliye, usta, stok tutmadığın bir malzeme).'),
@@ -690,6 +697,80 @@ class EditParty extends EditRecord
      * 🏷️ Özel fiyatlar penceresi (23.12): varsa liste (fiyatı değiştir, satırı sil, + ekle), yoksa boş bir satırla oluşturma.
      * Kaydet tek seferde: SpecialPrices::sync. Yapılmış satışlar değişmez.
      */
+    /**
+     * Müşterinin şantiyeleri (25.12, Yen Yapı): liste, ekle, ad düzelt, Tamamlandı / yeniden aç, sil. Kaydı olan şantiye silinirse
+     * kayıtları Genel'e geçer (satırdaki çöp kutusu önce uyarır); eski sözleşme / hisse kaydı varsa silinmez (SiteProjects::delete).
+     */
+    public function sitesAction(): Action
+    {
+        $usage = fn (?int $id): array => $id ? \App\Support\SiteProjects::usage($id) : [];
+
+        return Action::make('sites')
+            ->modalHeading(fn (): string => '📍 ' . Labels::projects() . ' · ' . $this->record->name)
+            ->modalDescription('Satışta bu müşteriyi seçince yalnız bunlar listelenir; boş bırakılan satış Genel yazılır. Biten '
+                . mb_strtolower(Labels::project()) . ' "Tamamlandı" yapılır — listeden kalkar, eski kayıtlarda adı kalır.')
+            ->modalSubmitActionLabel('Kaydet')
+            ->modalWidth('2xl')
+            ->fillForm(function (): array {
+                $rows = \App\Support\SiteProjects::forParty($this->record)
+                    ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name, 'status' => $p->status])->values()->all();
+
+                return ['sites' => $rows !== [] ? $rows : [['id' => null, 'name' => null, 'status' => 'active']]];
+            })
+            ->schema([
+                Repeater::make('sites')
+                    ->hiddenLabel()
+                    ->table([
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Adı')->width('50%'),
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Durum')->width('25%'),
+                        \Filament\Forms\Components\Repeater\TableColumn::make('Kayıt')->width('25%'),
+                    ])
+                    ->schema([
+                        Hidden::make('id'),
+                        TextInput::make('name')->hiddenLabel()->maxLength(255)->placeholder('ör. Barbaros 1084/387'),
+                        Select::make('status')->hiddenLabel()
+                            ->options(fn ($state) => ['active' => 'Aktif', 'completed' => 'Tamamlandı']
+                                + ($state && ! in_array($state, ['active', 'completed'], true) ? [$state => \App\Support\SiteProjects::STATUS_LABELS[$state] ?? $state] : []))
+                            ->default('active')
+                            ->selectablePlaceholder(false),
+                        \Filament\Schemas\Components\Text::make(fn (Get $get) => ($u = $usage($get('id') ? (int) $get('id') : null))
+                            ? \App\Support\SiteProjects::usageText($u) : '—')->color('gray'),
+                    ])
+                    ->deleteAction(fn (Action $action) => $action
+                        ->requiresConfirmation(fn (array $arguments, Repeater $component): bool => $usage(self::siteRowId($component, $arguments)) !== [])
+                        ->modalHeading(fn (array $arguments, Repeater $component): string => '⚠️ ' . ($component->getRawItemState($arguments['item'])['name'] ?? '') . ' silinsin mi?')
+                        ->modalDescription(function (array $arguments, Repeater $component) use ($usage): string {
+                            $id = self::siteRowId($component, $arguments);
+                            $total = $id ? \App\Support\SiteProjects::salesTotal($id) : 0;
+
+                            return 'Bağlı kayıtlar: ' . \App\Support\SiteProjects::usageText($usage($id))
+                                . ($total > 0 ? ' (satışlar toplam ' . Money::format($total) . ' ₺)' : '') . '. Kaydet\'e basınca bu kayıtlar '
+                                . 'Genel\'e geçer; nereye ait oldukları kaybolur ve geri alınamaz. Bakiye değişmez. '
+                                . 'Bittiyse silmek yerine "Tamamlandı" yap: adı kayıtlarda kalır.';
+                        })
+                        ->modalSubmitActionLabel('Evet, sil'))
+                    ->reorderable(false)
+                    ->defaultItems(0)
+                    ->addActionLabel('+ ' . Labels::project() . ' ekle'),
+            ])
+            ->action(function (array $data, Action $action): void {
+                try {
+                    \App\Support\SiteProjects::sync($this->record, $data['sites'] ?? []);
+                } catch (ValidationException $e) {
+                    Notification::make()->danger()->title(collect($e->errors())->flatten()->first())->send();
+                    $action->halt();
+                }
+                Notification::make()->success()->title(Labels::projects() . ' kaydedildi')->send();
+            });
+    }
+
+    private static function siteRowId(Repeater $component, array $arguments): ?int
+    {
+        $id = $component->getRawItemState($arguments['item'] ?? '')['id'] ?? null;
+
+        return $id ? (int) $id : null;
+    }
+
     public function specialPricesAction(): Action
     {
         return Action::make('specialPrices')
@@ -932,12 +1013,14 @@ class EditParty extends EditRecord
                     ->live(),
                 // Çekler — yalnız "Çek" seçilince; müşteri farklı vadeli birden çok çek verebilir (Yıldız 23.10).
                 $this->chequesRepeater('Çeklerin toplamı tahsilat tutarına eşit olmalı. Her çek vadesinden önce WhatsApp\'tan hatırlatılır.'),
-                Select::make('project_id')
-                    ->label(Labels::project() . ' (opsiyonel)')
-                    ->options(fn () => Project::orderBy('name')->pluck('name', 'id'))
-                    ->searchable()
-                    ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
-                    ->visible(fn () => \App\Support\Features::places()),
+                \App\Support\Features::placesSalesOnly()
+                    ? \App\Support\Forms\SiteSelect::make('project_id', fn () => $this->record->id, 'Boş = Genel.')
+                    : Select::make('project_id')
+                        ->label(Labels::project() . ' (opsiyonel)')
+                        ->options(fn () => Project::orderBy('name')->pluck('name', 'id'))
+                        ->searchable()
+                        ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
+                        ->visible(fn () => \App\Support\Features::places()),
                 $this->agreementChoiceField(PartyLedgerEntry::TYPE_COLLECTION, spread: true,
                     fixed: isset($arguments['agreement']) ? (int) $arguments['agreement'] : null),
                 TextInput::make('description')->label('Açıklama')->maxLength(255)->columnSpanFull(),
@@ -1420,6 +1503,7 @@ class EditParty extends EditRecord
             'checks'           => $this->getCheckRows(),
             'agreements'       => $this->getAgreementCards(),
             'specialPriceCount' => \App\Models\PartyPrice::where('party_id', $this->record->id)->count(),
+            'siteCount'        => \App\Support\Features::places() ? Project::where('party_id', $this->record->id)->whereIn('status', \App\Support\SiteProjects::OPEN)->count() : 0,
             // "Bağla" düğmesi yalnız o yönde seçilecek anlaşma varsa.
             'linkableTypes'    => \App\Support\Features::agreements() ? array_values(array_filter(
                 [PartyLedgerEntry::TYPE_PAYMENT, PartyLedgerEntry::TYPE_COLLECTION],

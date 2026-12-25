@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Support\Forms;
+
+use App\Support\Features;
+use App\Support\Labels;
+use App\Support\SiteProjects;
+use Closure;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Utilities\Get;
+
+/**
+ * Satış / tahsilat ekranındaki yer (şantiye) seçimi (25.12): boş = Genel; "+ Yeni" ile yalnız adı yazılıp açılır ve o
+ * kayıttaki müşteriye bağlanır. Yalnız satışta modunda liste o müşterinin açık şantiyeleri.
+ */
+final class SiteSelect
+{
+    /** @param  Closure(Get): ?int  $partyId */
+    public static function make(string $name, Closure $partyId, ?string $helper = null): Select
+    {
+        $label = Labels::project();
+
+        return Select::make($name)
+            ->label($label === 'Proje' ? 'Şantiye / Proje' : $label)
+            ->options(fn (Get $get, $state) => SiteProjects::saleOptions(self::party($partyId, $get), $state))
+            ->searchable()
+            ->placeholder('Genel (' . mb_strtolower($label) . 'siz)')
+            ->helperText($helper ?? (Features::placesSalesOnly()
+                ? 'Boş = Genel. Yalnız bu müşterinin ' . mb_strtolower(Labels::projects()) . 'i listelenir; yoksa "+" ile aç.'
+                : 'Opsiyonel — hangi şantiyeye gitti (müşterinin projeleri öne gelir).'))
+            ->createOptionForm([
+                TextInput::make('name')->label('Yeni ' . mb_strtolower($label) . ' adı')->required()->maxLength(255),
+            ])
+            ->createOptionModalHeading('Yeni ' . mb_strtolower($label))
+            ->createOptionUsing(fn (array $data, Get $get): int => SiteProjects::open((string) $data['name'], self::party($partyId, $get))->id)
+            ->visible(fn () => Features::places());
+    }
+
+    private static function party(Closure $partyId, Get $get): ?int
+    {
+        $id = $partyId($get);
+
+        return $id ? (int) $id : null;
+    }
+}

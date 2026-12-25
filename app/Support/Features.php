@@ -44,16 +44,31 @@ final class Features
         return self::on('projects');
     }
 
+    /**
+     * Yer yalnız satışta (hub "Yer nerede kullanılır? → Yalnız satışta", 25.12 Yen Yapı): satışta müşterinin şantiyesi seçilir;
+     * alış / gider yere yazılmaz, Projeler menüsü ve yer raporları yok. Varsayılan "her işte" (bugünkü firmalar).
+     */
+    public static function placesSalesOnly(): bool
+    {
+        return self::places() && config('app.place_scope') === FeatureSettings::PLACE_SCOPE_SALES;
+    }
+
+    /** Alış / gider / ödeme ekranlarında yer seçimi: Yerler açık ve "yalnız satışta" değil. */
+    public static function placesOnCosts(): bool
+    {
+        return self::places() && ! self::placesSalesOnly();
+    }
+
     /** Yerler alt kutusu: Raporlar (proje raporu). */
     public static function placeReports(): bool
     {
-        return self::on('report_project');
+        return self::on('report_project') && ! self::placesSalesOnly();
     }
 
     /** Yerler alt kutusu: ana sayfa özeti. */
     public static function dashboard(): bool
     {
-        return self::on('dashboard');
+        return self::on('dashboard') && ! self::placesSalesOnly();
     }
 
     // ── Stok ──────────────────────────────────────────────────────────
@@ -97,7 +112,7 @@ final class Features
      */
     public static function placeCost(): bool
     {
-        return self::on('place_cost') && self::stock() && self::places();
+        return self::on('place_cost') && self::stock() && self::places() && ! self::placesSalesOnly();
     }
 
     /** Ay Sonucu (ciro − alış − gider). */

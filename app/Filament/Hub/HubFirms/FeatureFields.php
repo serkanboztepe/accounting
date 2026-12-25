@@ -65,11 +65,20 @@ final class FeatureFields
                         ->default('Proje')
                         ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get))
                         ->helperText('Panelde ve WhatsApp\'ta görünen ad. Yalnız ad — başka bir şeyi değiştirmez.'),
+                    Radio::make('place_scope')->label('Yer nerede kullanılır?')
+                        ->options(FeatureSettings::PLACE_SCOPE_LABELS)
+                        ->descriptions([
+                            FeatureSettings::PLACE_SCOPE_ALL   => 'İnşaat, çiftlik, şubeli fırın gibi: satış, alış ve gider yere yazılır.',
+                            FeatureSettings::PLACE_SCOPE_SALES => 'Boyacı, usta gibi: yalnız satışta müşterinin şantiyesi seçilir (boşsa Genel). Alış/gider yere yazılmaz, WhatsApp sormaz; Projeler menüsü ve yer raporları gizli. Şantiyeler müşteri sayfasından / satıştan açılır.',
+                        ])
+                        ->default(FeatureSettings::PLACE_SCOPE_ALL)
+                        ->live()
+                        ->visible(fn (Get $get) => ((bool) $get('feat_places') || $placesLocked($get)) && ! $placesLocked($get)),
                     Toggle::make('feat_place_reports')->label('Raporlar + ana sayfa')
-                        ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get))
+                        ->visible(fn (Get $get) => ((bool) $get('feat_places') || $placesLocked($get)) && $get('place_scope') !== FeatureSettings::PLACE_SCOPE_SALES)
                         ->helperText('Yere göre rapor (proje raporu) ve ana sayfa özeti.'),
                     Toggle::make('feat_place_cost')->label('Alışı yere yaz')
-                        ->visible(fn (Get $get) => (bool) $get('feat_stock') && ((bool) $get('feat_places') || $placesLocked($get)))
+                        ->visible(fn (Get $get) => (bool) $get('feat_stock') && ((bool) $get('feat_places') || $placesLocked($get)) && $get('place_scope') !== FeatureSettings::PLACE_SCOPE_SALES)
                         ->helperText('Kapalı (fırın gibi): stok ortak, ürünlü alış hiçbir yere yazılmaz. Açık (çiftlik gibi): yem ahıra, gübre tarlaya yazılır; her yerin sezon sonucu görünür, genel gider dağıtılmaz.'),
                     Toggle::make('feat_agreements')->label('Anlaşmalar')->live()
                         ->helperText('Cariyle kalem kalem anlaşma, gelen/kalan; WhatsApp\'ta sözleşme fotoğrafı okuma. Stok açıksa gelen mal stoğa girer.'),

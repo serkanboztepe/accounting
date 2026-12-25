@@ -46,6 +46,21 @@ final class FeatureSettings
 
     public const PLACE_LABELS = ['Proje', 'Şantiye', 'Şube', 'Yer'];
 
+    /**
+     * Yer nerede kullanılır (settings.place_scope, 25.12 Yen Yapı): all = her işte (satış, alış, gider — inşaat, çiftlik);
+     * sales = yalnız satışta, müşterinin şantiyesi (boyacı / usta): alış-gider yere yazılmaz, Projeler menüsü ve yer raporları yok.
+     */
+    public const PLACE_SCOPE_ALL = 'all';
+
+    public const PLACE_SCOPE_SALES = 'sales';
+
+    public const PLACE_SCOPES = [self::PLACE_SCOPE_ALL, self::PLACE_SCOPE_SALES];
+
+    public const PLACE_SCOPE_LABELS = [
+        self::PLACE_SCOPE_ALL   => 'Her işte — satış, alış, gider',
+        self::PLACE_SCOPE_SALES => 'Yalnız satışta — müşterinin şantiyesi',
+    ];
+
     /** Anlaşma yönü (settings.agreement_direction, 31.10) — değerler Agreement::DIRECTION_* ile aynı + both. */
     public const AGREEMENT_PURCHASE = 'purchase';
 

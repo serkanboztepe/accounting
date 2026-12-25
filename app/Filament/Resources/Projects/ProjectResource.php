@@ -51,6 +51,12 @@ class ProjectResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'name';
 
+    /** Yalnız satışta (25.12): şantiyeler müşteri sayfasından / satıştan yönetilir — menüde yok; adres eski bağlantılar için açık. */
+    public static function shouldRegisterNavigation(): bool
+    {
+        return parent::shouldRegisterNavigation() && ! \App\Support\Features::placesSalesOnly();
+    }
+
     /** Projesiz kurulum (ör. alacak-verecek esnafı): menüde yok, adresle de açılmaz. */
     public static function canAccess(): bool
     {

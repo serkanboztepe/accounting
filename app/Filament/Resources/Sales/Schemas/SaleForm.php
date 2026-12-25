@@ -50,23 +50,9 @@ class SaleForm
                 ->visible(fn (?Sale $record) => ! $record?->isCash())
                 ->live() : null,
 
-            Select::make('project_id')
-                ->label(Labels::project() === 'Proje' ? 'Şantiye / Proje' : Labels::project())
-                // Müşteri seçiliyse ve onun projeleri varsa, listeyi onlarla sınırla.
-                ->options(function (Get $get) {
-                    $partyId = $get('party_id');
-                    $query = Project::query()->orderBy('name');
-                    if ($partyId && Project::where('party_id', $partyId)->exists()) {
-                        $query->where('party_id', $partyId);
-                    }
-
-                    return $query->pluck('name', 'id');
-                })
-                ->searchable()
-                ->preload()
-                ->helperText('Opsiyonel — hangi şantiyeye gitti (müşterinin projeleri öne gelir).')
-                // Yerler kutusu kapalı firmada sorulmaz (23.12 Boztepe Ticaret: satış ekranında 'Şube' çıkıyordu).
-                ->visible(fn () => (bool) \App\Support\Features::places()),
+            // Boş = Genel; "+" ile yeni şantiye o satışın müşterisine bağlanır; yalnız satışta modunda yalnız müşterinin şantiyeleri (25.12).
+            // Yerler kutusu kapalı firmada sorulmaz (23.12 Boztepe Ticaret: satış ekranında 'Şube' çıkıyordu).
+            \App\Support\Forms\SiteSelect::make('project_id', fn (Get $get) => $partyId ?? $get('party_id')),
 
             // Tarih + indirim yan yana (23.12: pencere aşağı sarkmasın).
             Grid::make(['default' => 1, 'md' => 2])

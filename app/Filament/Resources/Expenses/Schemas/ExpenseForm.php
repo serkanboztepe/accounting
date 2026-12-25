@@ -28,7 +28,7 @@ class ExpenseForm
                 ->searchable()
                 ->preload()
                 ->helperText('Boş bırakılırsa genel gider olarak değerlendirilir.')
-                ->visible(fn () => \App\Support\Features::places()),
+                ->visible(fn () => \App\Support\Features::placesOnCosts()),
             // Gider = kimseye bağlı olmayan harcama; bir kişiden/firmadan alım Kişiler ve Firmalar'dan "Alış" olarak girilir
             // (28.10 giderden kişi sökümü: eski kişili giderler alışa taşındı, alan kalktı).
             Select::make('expense_category_id')

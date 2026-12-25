@@ -35,6 +35,9 @@ final class ProjectChoice
     public const COST_KINDS = [ExpenseExtractor::KIND_EXPENSE, ExpenseExtractor::KIND_PURCHASE, ExpenseExtractor::KIND_TRADE_PURCHASE,
         ExpenseExtractor::KIND_SALARY, ExpenseExtractor::KIND_AGREEMENT, ExpenseExtractor::KIND_AGREEMENT_DELIVERY];
 
+    /** Yalnız satışta modunda yer seçilen türler. */
+    public const SALE_KINDS = [ExpenseExtractor::KIND_SALE, ExpenseExtractor::KIND_TRADE_SALE];
+
     public static function alwaysAsk(array $d): bool
     {
         // Var olan borcun ödenmesi (kira ödendi, borç kapandı) yeni maliyet değil — gider zaten kendi projesinde.
@@ -54,6 +57,10 @@ final class ProjectChoice
         // Yeni kuraldaki personelin maaş ödemesi (plan v4): maaş Genel'de, ödeme maliyet değil — proje sorulmaz.
         if (EmployeeDraft::isPayroll($d)) {
             return false;
+        }
+        // Yalnız satışta (25.12, Yen Yapı): yer = müşterinin şantiyesi; alış / gider / maaş yere yazılmaz, sorulmaz.
+        if (Features::placesSalesOnly()) {
+            return in_array($kind, self::SALE_KINDS, true);
         }
         // Mimar (Ferhat, kullanıcı kararı 15.10): eskisi gibi — yalnız giderde proje menüsü, alış/satışta soru yok.
         if (config('app.profile') === 'mimar' && $kind !== ExpenseExtractor::KIND_EXPENSE) {
@@ -85,8 +92,16 @@ final class ProjectChoice
     }
 
     /** @return Collection<int, Project> sabit sıra — menü numaraları bununla */
-    public static function projects(): Collection
+    public static function projects(array $d = []): Collection
     {
+        // Yalnız satışta: yalnız bu müşterinin açık şantiyeleri (müşteri yoksa hiç — Genel).
+        if (Features::placesSalesOnly()) {
+            $partyId = (int) ($d['party_id'] ?? 0);
+
+            return TurnTrace::read('ProjectChoice::projects:' . $partyId, fn () => Project::where('party_id', $partyId ?: 0)
+                ->whereIn('status', \App\Support\SiteProjects::OPEN)->orderBy('id')->take(30)->get(['id', 'name'])->values());
+        }
+
         // Eski gider menüsüyle aynı sıra (müteahhit "2" yazma alışkanlığı bozulmasın): iptal hariç, eklenme sırası.
         return TurnTrace::read('ProjectChoice::projects', fn () => Project::whereNotIn('status', ['cancelled'])->orderBy('id')->take(30)->get(['id', 'name'])->values());
     }
@@ -95,6 +110,18 @@ final class ProjectChoice
     public static function prepare(array $d, string $phone): array
     {
         unset($d['project_suggested'], $d['project_needed'], $d['project_from_product']);
+        if (Features::placesSalesOnly()) {
+            if (! in_array($d['kind'] ?? null, self::SALE_KINDS, true)) {
+                $d['project_id'] = $d['project_name'] = null; // alış / gider yere yazılmaz
+
+                return $d;
+            }
+            // Başka müşterinin şantiyesi seçilmişse (AI tüm listeden seçti) bırakılır — bu müşterinin listesinden sorulur.
+            if (! empty($d['project_id']) && ! empty($d['party_id'])
+                && ! self::projects($d)->contains('id', (int) $d['project_id'])) {
+                $d['project_id'] = null;
+            }
+        }
         // Ürünlü (stoğa giren) alış hiç şubeye yazılmaz — mesajda şube adı geçse de (stok işletme geneli).
         if (($d['kind'] ?? null) === ExpenseExtractor::KIND_TRADE_PURCHASE && self::hasStockItem($d) && ! \App\Support\Features::placeCost()) {
             $d['project_id'] = $d['project_name'] = null;
@@ -104,7 +131,7 @@ final class ProjectChoice
         if (! self::applies($d) || ! empty($d['project_id']) || ! empty($d['project_name']) || ! empty($d['project_choice_done'])) {
             return $d;
         }
-        $projects = self::projects();
+        $projects = self::projects($d);
         if ($projects->isEmpty()) {
             // Hiç proje yokken maliyet sessizce Genel'e düşüyordu (Kaya İnşaat 06.11) — adı yazılabilen firmada sorulur.
             if (self::alwaysAsk($d) && self::offersNewName()) {
@@ -118,7 +145,8 @@ final class ProjectChoice
 
             return $d;
         }
-        if ($projects->count() === 1) {
+        // Yalnız satışta: tek şantiye de kendiliğinden seçilmez (malzeme satışı Genel olabilir) — ürün kuralı / soru.
+        if ($projects->count() === 1 && ! Features::placesSalesOnly()) {
             $d['project_id'] = $projects->first()->id;
 
             return $d;
@@ -149,7 +177,7 @@ final class ProjectChoice
             return 'Hangi ' . mb_strtolower(Labels::project()) . '? Numarasını yaz.';
         }
         if (! empty($d['project_needed']) && self::alwaysAsk($d) && self::applies($d)) {
-            if (self::offersNewName() && self::projects()->isEmpty()) {
+            if (self::offersNewName() && self::projects($d)->isEmpty()) {
                 return 'Hangi ' . mb_strtolower(Labels::project()) . '? Adını yaz (0 = Genel).';
             }
 
@@ -167,7 +195,7 @@ final class ProjectChoice
             return [];
         }
         $label = Labels::project();
-        $projects = self::projects();
+        $projects = self::projects($d);
         $icon = $label === 'Şube' ? '🏪' : '🏗';
         // Tek soru, bütün seçenekler (kullanıcı 20.10: "projeleri sorsun, başka seçim yapabileyim; 2 / 0 yazınca kaydetsin"):
         // "🏗 Hangi proje? *1* Fatih (son) · *2* Atatürk · *0* Genel" — öneri "(son)" ile işaretli, numara seçince kayıt.
@@ -226,7 +254,7 @@ final class ProjectChoice
             return array_merge($d, ['project_id' => null, 'project_name' => null, 'project_choice_done' => true,
                 'project_suggested' => false, 'project_needed' => false]);
         }
-        $p = self::projects()->get($n - 1);
+        $p = self::projects($d)->get($n - 1);
 
         return $p ? array_merge($d, ['project_id' => $p->id, 'project_name' => null, 'project_choice_done' => true,
             'project_suggested' => false, 'project_needed' => false]) : null;
@@ -238,11 +266,15 @@ final class ProjectChoice
      */
     public static function offersNewName(): bool
     {
-        return Features::placeCost() || config('app.profile') === 'muteahhit';
+        return Features::placeCost() || config('app.profile') === 'muteahhit' || Features::placesSalesOnly();
     }
 
     public static function newNameHint(): string
     {
+        if (Features::placesSalesOnly()) {
+            return 'ya da yeni ' . mb_strtolower(Labels::project()) . ' adı yaz';
+        }
+
         return Features::placeCost() ? 'ya da yeni yerin adını yaz' : 'ya da yeni projenin adını yaz';
     }
 
