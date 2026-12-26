@@ -250,6 +250,41 @@ class SiteProjectsTest extends TestCase
         $this->assertTrue($one['project_needed']);
     }
 
+    private function proposeSale(Party $party, array $extra = []): array
+    {
+        \App\Models\WhatsappPendingExpense::where('phone', self::PHONE)->update(['status' => 'superseded']);
+
+        return \App\Services\Agent\Ops\AgentProposal::propose(self::PHONE, [['type' => 'record', 'entry' => ['kind' => 'sale', 'party_id' => $party->id,
+            'amount' => 85000, 'paid' => false, 'description' => 'Boya'] + $extra]], 'test');
+    }
+
+    /** Asıl yol (ajan): şantiyesi olan müşteride soru engeller — kart sessizce Genel'le çıkmaz; şantiyesizde direkt kart. */
+    public function test_agent_path_asks_site_for_customer_with_sites(): void
+    {
+        $this->site('Şantiye Testi Ajan Barbaros', $this->ahmet);
+        $m = $this->site('Şantiye Testi Ajan Mehmet', $this->mehmet);
+
+        $p = $this->proposeSale($this->ahmet);
+        $this->assertFalse($p['ok'], json_encode($p, JSON_UNESCAPED_UNICODE));
+        $text = json_encode($p, JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Hangi şantiye', $text);
+        $this->assertStringContainsString('Şantiye Testi Ajan Barbaros', $text);
+        $this->assertStringNotContainsString('Şantiye Testi Ajan Mehmet', $text, 'yalnız bu müşterinin şantiyeleri');
+
+        $this->assertTrue($this->proposeSale($this->ahmet, ['no_project' => true])['ok'], '"genel" dedi → kart');
+        $this->assertTrue($this->proposeSale(Party::create(['name' => 'Şantiye Testi Ajan Şantiyesiz']))['ok'], 'şantiyesi yok → direkt Genel');
+        $this->assertTrue($this->proposeSale($this->mehmet, ['project_id' => $m->id])['ok'], 'şantiye seçildi → kart');
+    }
+
+    /** Kendi yerlerim: satışta ısrar yok (Akkuş veresiye bugünkü gibi). */
+    public function test_agent_path_own_mode_sale_not_blocked(): void
+    {
+        $this->own();
+        $this->site('Şantiye Testi Şube 1', null);
+        $this->site('Şantiye Testi Şube 2', null);
+        $this->assertTrue($this->proposeSale($this->ahmet)['ok']);
+    }
+
     public function test_plus_in_own_mode_does_not_bind_place_to_customer(): void
     {
         $this->own();

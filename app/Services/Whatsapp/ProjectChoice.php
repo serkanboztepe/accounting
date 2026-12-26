@@ -177,6 +177,11 @@ final class ProjectChoice
     /** Kasa (peşin satış) şubeli firmada şubesiz kaydedilmez. */
     public static function blocker(array $d): ?string
     {
+        // Müşterinin şantiyesi (26.12): şantiyesi olan müşteriye satışta sorulur — ajan yolu soru satırını kartta göstermez,
+        // engellemezsek sessizce Genel'e düşerdi.
+        if (! empty($d['project_needed']) && self::customerSites($d) && self::applies($d)) {
+            return 'Hangi ' . mb_strtolower(Labels::project()) . '? Numarasını yaz (0 = Genel) ' . self::newNameHint() . '.';
+        }
         if (! empty($d['project_needed']) && self::isCashSale($d)) {
             return 'Hangi ' . mb_strtolower(Labels::project()) . '? Numarasını yaz.';
         }

@@ -332,7 +332,7 @@ final class OperationAdapter
             } elseif ($question = ProjectChoice::blocker($d)) {
                 $issues[] = self::plain($question) . ' → project_id ver, yeni yer ise project_name, kullanıcı "genel" dediyse no_project=true. '
                     . 'Mesajda yer geçmiyorsa TAHMİN ETME, sor. Yerler: '
-                    . (Project::whereNotIn('status', ['cancelled'])->orderBy('id')->take(30)->get(['id', 'name'])->map(fn ($p) => $p->name . ' (id ' . $p->id . ')')->implode(', ') ?: 'henüz yok');
+                    . (ProjectChoice::projects($d)->map(fn ($p) => $p->name . ' (id ' . $p->id . ')')->implode(', ') ?: 'henüz yok');
             }
         }
 
@@ -535,7 +535,7 @@ final class OperationAdapter
                 $issues[] = $ask . ' (Konuşmada/kayıtta cevabı varsa alanı doldurup yeniden öner; yoksa müşteriye sor.)';
             } elseif ($question = ProjectChoice::blocker($d)) {
                 $issues[] = self::plain($question) . ' → project_id / project_name ver ya da müşteri "genel" dediyse no_project=true. Yerler: '
-                    . (Project::whereNotIn('status', ['cancelled'])->orderBy('id')->take(30)->get(['id', 'name'])->map(fn ($p) => $p->name . ' (id ' . $p->id . ')')->implode(', ') ?: 'henüz yok');
+                    . (ProjectChoice::projects($d)->map(fn ($p) => $p->name . ' (id ' . $p->id . ')')->implode(', ') ?: 'henüz yok');
             }
         }
         if ($issues !== []) {
