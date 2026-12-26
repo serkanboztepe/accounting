@@ -40,10 +40,6 @@ class ProductForm
                 ->maxLength(255)
                 ->columnSpanFull(),
 
-            TextInput::make('category')
-                ->label('Kategori')
-                ->maxLength(255),
-
             Select::make('unit_id')
                 ->label('Varsayılan birim')
                 ->options(fn () => Unit::orderBy('name')->pluck('name', 'id'))

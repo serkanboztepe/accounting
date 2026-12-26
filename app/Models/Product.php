@@ -28,7 +28,6 @@ class Product extends Model
         return \App\Models\ActivityLog::compact([
             'Ad'                 => $this->name,
             'Tür'                => self::TYPE_LABELS[$this->type] ?? $this->type,
-            'Kategori'           => $this->category,
             'Birim'              => \App\Models\ActivityLog::name(Unit::class, $this->unit_id),
             'Satış fiyatı'       => \App\Models\ActivityLog::money($this->default_price),
             'Alış fiyatı'        => \App\Models\ActivityLog::money($this->purchase_price),
@@ -54,7 +53,6 @@ class Product extends Model
     protected $fillable = [
         'name',
         'type',
-        'category',
         'unit_id',
         'default_price',
         'purchase_price',

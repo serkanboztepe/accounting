@@ -29,11 +29,6 @@ class ProductsTable
                     ->formatStateUsing(fn (?string $state) => Product::TYPE_LABELS[$state] ?? $state)
                     ->color(fn (?string $state) => $state === Product::TYPE_SERVICE ? 'info' : 'success'),
 
-                TextColumn::make('category')
-                    ->label('Kategori')
-                    ->searchable()
-                    ->toggleable(),
-
                 TextColumn::make('unit.name')
                     ->label('Birim')
                     ->toggleable(),
