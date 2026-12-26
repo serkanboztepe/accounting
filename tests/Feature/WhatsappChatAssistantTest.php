@@ -214,6 +214,7 @@ class WhatsappChatAssistantTest extends TestCase
     /** Kullanıcı 20.10 "cevaplar çok uzun": kart kısa — bugünün tarihi, "yeni para", uzun kapanış ve 4 satırlık menü yok. */
     public function test_card_is_short(): void
     {
+        config(['app.place_ask' => ['sale' => true, 'purchase' => true, 'expense' => true]]); // 26.12: alışta yer sorusu hub ayarı — soran firma
         config(['modules.projects' => true, 'app.profile' => 'muteahhit']);
         \App\Models\Project::create(['name' => 'Kısa Kart Fatih', 'status' => 'active']);
         \App\Models\Project::create(['name' => 'Kısa Kart Atatürk', 'status' => 'active']);
@@ -269,6 +270,7 @@ class WhatsappChatAssistantTest extends TestCase
     /** Önerilen proje "başkaysa" listesinde tekrar yazılmaz (firma 7, 20.10 23:33: "Deneme Fatih (son) — başkaysa: *1* Deneme Fatih …"). */
     public function test_suggested_project_is_not_repeated(): void
     {
+        config(['app.place_ask' => ['sale' => true, 'purchase' => true, 'expense' => true]]); // 26.12: alışta yer sorusu hub ayarı — soran firma
         config(['modules.projects' => true, 'app.profile' => 'muteahhit']);
         $a = \App\Models\Project::create(['name' => 'Öneri Testi Fatih', 'status' => 'active']);
         \App\Models\Project::create(['name' => 'Öneri Testi Atatürk', 'status' => 'active']);

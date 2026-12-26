@@ -65,21 +65,30 @@ final class FeatureFields
                         ->default('Proje')
                         ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get))
                         ->helperText('Panelde ve WhatsApp\'ta görünen ad. Yalnız ad — başka bir şeyi değiştirmez.'),
-                    Radio::make('place_scope')->label('Yer nerede kullanılır?')
-                        ->options(FeatureSettings::PLACE_SCOPE_LABELS)
-                        ->descriptions([
-                            FeatureSettings::PLACE_SCOPE_ALL   => 'İnşaat, çiftlik, şubeli fırın gibi: satış, alış ve gider yere yazılır.',
-                            FeatureSettings::PLACE_SCOPE_SALES => 'Boyacı, usta gibi: yalnız satışta müşterinin şantiyesi seçilir (boşsa Genel). Alış/gider yere yazılmaz, WhatsApp sormaz; Projeler menüsü ve yer raporları gizli. Şantiyeler müşteri sayfasından / satıştan açılır.',
+                    // 26.12: panelde yer kutusu Yerler açıksa hep görünür (isteğe bağlı); bu üçü yalnız WhatsApp'ı yönetir — paketten bağımsız.
+                    \Filament\Schemas\Components\Fieldset::make('WhatsApp\'ta sorulsun')
+                        ->columns(3)
+                        ->schema([
+                            Toggle::make('place_ask_sale')->label('Satış'),
+                            Toggle::make('place_ask_purchase')->label('Alış'),
+                            Toggle::make('place_ask_expense')->label('Gider')
+                                ->visible(fn (Get $get) => (bool) $get('feat_expenses')),
                         ])
-                        ->default(FeatureSettings::PLACE_SCOPE_ALL)
-                        ->live()
-                        ->visible(fn (Get $get) => ((bool) $get('feat_places') || $placesLocked($get)) && ! $placesLocked($get)),
+                        ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get)),
+                    Placeholder::make('place_ask_info')->hiddenLabel()
+                        ->content('Panelde yer kutusu her zaman görünür (boş = Genel). Kapalıysa WhatsApp sormaz, Genel yazar.')
+                        ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get)),
+                    Radio::make('place_sale_mode')->label('Satışta')
+                        ->options(FeatureSettings::PLACE_SALE_MODE_LABELS)
+                        ->descriptions([
+                            FeatureSettings::PLACE_SALE_OWN      => 'Şube / proje: satış hangi yerinden yapıldı. WhatsApp ısrar etmez — mesajda yer geçerse yazar.',
+                            FeatureSettings::PLACE_SALE_CUSTOMER => 'Alan müşterinin şantiyesi: listede yalnız onunkiler; şantiyesi yoksa direkt Genel. Şantiyeler müşteri sayfasından açılır.',
+                        ])
+                        ->default(FeatureSettings::PLACE_SALE_OWN)
+                        ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get)),
                     Toggle::make('feat_place_reports')->label('Raporlar + ana sayfa')
-                        ->visible(fn (Get $get) => ((bool) $get('feat_places') || $placesLocked($get)) && $get('place_scope') !== FeatureSettings::PLACE_SCOPE_SALES)
+                        ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get))
                         ->helperText('Yere göre rapor (proje raporu) ve ana sayfa özeti.'),
-                    Toggle::make('feat_place_cost')->label('Alışı yere yaz')
-                        ->visible(fn (Get $get) => (bool) $get('feat_stock') && ((bool) $get('feat_places') || $placesLocked($get)) && $get('place_scope') !== FeatureSettings::PLACE_SCOPE_SALES)
-                        ->helperText('Kapalı (fırın gibi): stok ortak, ürünlü alış hiçbir yere yazılmaz. Açık (çiftlik gibi): yem ahıra, gübre tarlaya yazılır; her yerin sezon sonucu görünür, genel gider dağıtılmaz.'),
                     Toggle::make('feat_agreements')->label('Anlaşmalar')->live()
                         ->helperText('Cariyle kalem kalem anlaşma, gelen/kalan; WhatsApp\'ta sözleşme fotoğrafı okuma. Stok açıksa gelen mal stoğa girer.'),
                     Radio::make('agreement_direction')->label('Anlaşma yönü')

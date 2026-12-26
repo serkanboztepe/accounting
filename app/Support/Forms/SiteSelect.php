@@ -26,14 +26,16 @@ final class SiteSelect
             ->options(fn (Get $get, $state) => SiteProjects::saleOptions(self::party($partyId, $get), $state))
             ->searchable()
             ->placeholder('Genel (' . mb_strtolower($label) . 'siz)')
-            ->helperText($helper ?? (Features::placesSalesOnly()
+            ->helperText($helper ?? (Features::placeSaleCustomer()
                 ? 'Boş = Genel. Yalnız bu müşterinin ' . mb_strtolower(Labels::projects()) . 'i listelenir; yoksa "+" ile aç.'
-                : 'Opsiyonel — hangi şantiyeye gitti (müşterinin projeleri öne gelir).'))
+                : 'İsteğe bağlı — boş = Genel.'))
             ->createOptionForm([
                 TextInput::make('name')->label('Yeni ' . mb_strtolower($label) . ' adı')->required()->maxLength(255),
             ])
             ->createOptionModalHeading('Yeni ' . mb_strtolower($label))
-            ->createOptionUsing(fn (array $data, Get $get): int => SiteProjects::open((string) $data['name'], self::party($partyId, $get))->id)
+            // Müşterinin şantiyesi modunda yeni şantiye o müşteriye bağlanır; kendi yerlerimde (şube / proje) kimseye bağlanmaz.
+            ->createOptionUsing(fn (array $data, Get $get): int => SiteProjects::open((string) $data['name'],
+                Features::placeSaleCustomer() ? self::party($partyId, $get) : null)->id)
             ->visible(fn () => Features::places());
     }
 

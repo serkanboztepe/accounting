@@ -124,6 +124,7 @@ class WhatsappOnBehalfTest extends TestCase
 
     public function test_customer_answer_2_keeps_purchase(): void
     {
+        config(['app.place_ask' => ['sale' => true, 'purchase' => true, 'expense' => true]]); // 26.12: alışta yer sorusu hub ayarı — soran firma
         $party = $this->abdullah();
         $purchase = $this->entry(['kind' => ExpenseExtractor::KIND_PURCHASE, 'payment_purpose' => null, 'paid' => true,
             'party_id' => $party->id, 'description' => 'Danışmanlık', 'work_status' => 'done', 'work_status_known' => true]);

@@ -3332,8 +3332,8 @@ class WhatsappWebhookController extends Controller
         $this->committedPartyId = $party->id;
         $projectId = $d['project_id'] ?? null;
         if ($projectId === null && ! empty($d['project_name'])) {
-            // Yalnız satışta (25.12): yeni şantiye bu kişiye bağlanır.
-            $projectId = \App\Support\Features::placesSalesOnly()
+            // Müşterinin şantiyesi (25.12 / 26.12): satışta yeni şantiye bu kişiye bağlanır.
+            $projectId = \App\Support\Features::placeSaleCustomer() && in_array($kind, ProjectChoice::SALE_KINDS, true)
                 ? \App\Support\SiteProjects::open((string) $d['project_name'], $party->id)->id
                 : Project::firstOrCreate(['name' => $d['project_name']], ['status' => 'active'])->id;
         }

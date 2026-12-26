@@ -1097,8 +1097,8 @@ class TradeDraft
         if (empty($d['project_name'])) {
             return null;
         }
-        // Yalnız satışta (25.12): yeni şantiye satışın müşterisine bağlanır.
-        return \App\Support\Features::placesSalesOnly()
+        // Müşterinin şantiyesi (25.12 / 26.12): satışta yeni şantiye satışın müşterisine bağlanır.
+        return \App\Support\Features::placeSaleCustomer() && in_array($d['kind'] ?? null, ProjectChoice::SALE_KINDS, true)
             ? \App\Support\SiteProjects::open((string) $d['project_name'], ! empty($d['party_id']) ? (int) $d['party_id'] : null)->id
             : \App\Models\Project::firstOrCreate(['name' => $d['project_name']], ['status' => 'active'])->id;
     }

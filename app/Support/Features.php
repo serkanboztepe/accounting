@@ -45,30 +45,76 @@ final class Features
     }
 
     /**
-     * Yer yalnız satışta (hub "Yer nerede kullanılır? → Yalnız satışta", 25.12 Yen Yapı): satışta müşterinin şantiyesi seçilir;
-     * alış / gider yere yazılmaz, Projeler menüsü ve yer raporları yok. Varsayılan "her işte" (bugünkü firmalar).
+     * WhatsApp'ta yer sorulsun mu (hub "WhatsApp'ta sorulsun: Satış / Alış / Gider", 26.12 — paketten bağımsız).
+     * $group: sale | purchase | expense. Panelde yer kutusu buna bakmaz (Yerler açıksa hep görünür).
      */
-    public static function placesSalesOnly(): bool
+    public static function placeAsk(string $group): bool
     {
-        return self::places() && config('app.place_scope') === FeatureSettings::PLACE_SCOPE_SALES;
+        if (! self::places()) {
+            return false;
+        }
+        $ask = config('app.place_ask');
+        if (! is_array($ask)) {
+            $ask = self::legacyPlaceAsk(config('app.profile'), config('app.place_scope'), self::stock(), self::on('place_cost'));
+        }
+
+        return (bool) ($ask[$group] ?? false);
     }
 
-    /** Alış / gider / ödeme ekranlarında yer seçimi: Yerler açık ve "yalnız satışta" değil. */
-    public static function placesOnCosts(): bool
+    /**
+     * Ayar kaydedilmemiş firmada bugünkü davranış (26.12 öncesi): mimar → WhatsApp yalnız giderde (satış müşterinin şantiyesinde);
+     * "yalnız satışta" (25.12) → yalnız satış; diğerleri her yerde, stoklu firmada alış yalnız "Alışı yere yaz" açıksa (fırın sormaz).
+     *
+     * @return array{sale: bool, purchase: bool, expense: bool}
+     */
+    public static function legacyPlaceAsk(?string $profile, ?string $scope, bool $stock, bool $placeCost): array
     {
-        return self::places() && ! self::placesSalesOnly();
+        if ($scope === FeatureSettings::PLACE_SCOPE_SALES) {
+            return ['sale' => true, 'purchase' => false, 'expense' => false];
+        }
+        if ($profile === 'mimar') {
+            return ['sale' => true, 'purchase' => false, 'expense' => true];
+        }
+
+        return ['sale' => true, 'purchase' => ! $stock || $placeCost, 'expense' => true];
+    }
+
+    public static function legacyPlaceSaleMode(?string $profile, ?string $scope): string
+    {
+        return $scope === FeatureSettings::PLACE_SCOPE_SALES || $profile === 'mimar'
+            ? FeatureSettings::PLACE_SALE_CUSTOMER : FeatureSettings::PLACE_SALE_OWN;
+    }
+
+    /** Satışta yer = müşterinin şantiyesi (26.12): listede yalnız o müşterinin açık şantiyeleri, yoksa Genel. */
+    public static function placeSaleCustomer(): bool
+    {
+        if (! self::places()) {
+            return false;
+        }
+        $mode = config('app.place_sale_mode');
+
+        return (in_array($mode, FeatureSettings::PLACE_SALE_MODES, true)
+            ? $mode : self::legacyPlaceSaleMode(config('app.profile'), config('app.place_scope'))) === FeatureSettings::PLACE_SALE_CUSTOMER;
+    }
+
+    /** Projeler menüsü: şantiyeler yalnız müşteri sayfasından yönetiliyorsa gizli (adres açık). */
+    public static function projectsMenu(): bool
+    {
+        // Kamuran: yer yalnız müşterinin şantiyesi, WhatsApp alış/giderde sormuyor, Hisse/Emlak yok → menü gereksiz.
+        return ! (self::placeSaleCustomer() && ! self::placeAsk('purchase') && ! self::placeAsk('expense')
+            && ! self::landShare() && ! self::propertyTax());
     }
 
     /** Yerler alt kutusu: Raporlar (proje raporu). */
     public static function placeReports(): bool
     {
-        return self::on('report_project') && ! self::placesSalesOnly();
+        return self::on('report_project');
     }
 
     /** Yerler alt kutusu: ana sayfa özeti. */
     public static function dashboard(): bool
     {
-        return self::on('dashboard') && ! self::placesSalesOnly();
+        return self::on('dashboard');
     }
 
     // ── Stok ──────────────────────────────────────────────────────────
@@ -112,7 +158,8 @@ final class Features
      */
     public static function placeCost(): bool
     {
-        return self::on('place_cost') && self::stock() && self::places() && ! self::placesSalesOnly();
+        // 26.12: ayrı anahtar değil — stoklu firmada WhatsApp alışta yer soruyorsa ürünlü alış da yere yazılır (çiftlik).
+        return self::stock() && self::places() && self::placeAsk('purchase');
     }
 
     /** Ay Sonucu (ciro − alış − gider). */

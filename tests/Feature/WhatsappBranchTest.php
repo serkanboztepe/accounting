@@ -112,6 +112,8 @@ class WhatsappBranchTest extends TestCase
      */
     public function test_purchase_always_asks_branch_without_suggestion_and_zero_means_general(): void
     {
+        // 26.12: fırının eski varsayılanında alışta şube sorulmaz (Akkuş kararı) — hub'da 'Alış' açık firma böyle sorar.
+        config(['app.place_ask' => ['sale' => true, 'purchase' => true, 'expense' => true]]);
         $party = Party::create(['name' => 'Un Toptancı Şube']);
         PartyLedgerEntry::create(['party_id' => $party->id, 'entry_date' => now()->subDay(), 'type' => 'alis', 'amount' => 100,
             'description' => 'Un', 'project_id' => $this->branches['İzzetpaşa']->id]);

@@ -61,6 +61,25 @@ final class FeatureSettings
         self::PLACE_SCOPE_SALES => 'Yalnız satışta — müşterinin şantiyesi',
     ];
 
+    /**
+     * WhatsApp'ta yer sorulan kayıtlar (settings.place_ask, 26.12 — paketten bağımsız): sale | purchase | expense => bool.
+     * Panelde yer kutusu Yerler açıksa hep görünür (isteğe bağlı); bu ayar yalnız WhatsApp'ı yönetir. Boş = eski davranıştan türetilir
+     * (Features::placeAsk). Ödeme / tahsilat / maaş kendi tarafını izler.
+     */
+    public const PLACE_ASK_GROUPS = ['sale' => 'Satış', 'purchase' => 'Alış', 'expense' => 'Gider'];
+
+    /** Satışta hangi yerler (settings.place_sale_mode, 26.12): own = kendi yerlerim (şube / proje) · customer = müşterinin şantiyesi. */
+    public const PLACE_SALE_OWN = 'own';
+
+    public const PLACE_SALE_CUSTOMER = 'customer';
+
+    public const PLACE_SALE_MODES = [self::PLACE_SALE_OWN, self::PLACE_SALE_CUSTOMER];
+
+    public const PLACE_SALE_MODE_LABELS = [
+        self::PLACE_SALE_OWN      => 'Kendi yerlerim (şube / proje)',
+        self::PLACE_SALE_CUSTOMER => 'Müşterinin şantiyesi',
+    ];
+
     /** Anlaşma yönü (settings.agreement_direction, 31.10) — değerler Agreement::DIRECTION_* ile aynı + both. */
     public const AGREEMENT_PURCHASE = 'purchase';
 

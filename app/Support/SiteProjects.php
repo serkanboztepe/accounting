@@ -54,10 +54,11 @@ final class SiteProjects
      */
     public static function saleOptions(?int $partyId, mixed $selected = null): array
     {
-        if (Features::placesSalesOnly()) {
+        if (Features::placeSaleCustomer()) {
             $query = Project::query()->where('party_id', $partyId ?: 0)->whereIn('status', self::OPEN);
         } else {
-            $query = Project::query();
+            // Tamamlanan / iptal yer yeni satışta listelenmez (26.12, "Tamamlandı dedim hâlâ çıkıyor"); eski kayıttaki seçili kalır.
+            $query = Project::query()->whereIn('status', self::OPEN);
             if ($partyId && Project::where('party_id', $partyId)->exists()) {
                 $query->where('party_id', $partyId);
             }

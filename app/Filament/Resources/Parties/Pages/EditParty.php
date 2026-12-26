@@ -159,16 +159,18 @@ class EditParty extends EditRecord
                 ->afterStateUpdated(fn (Get $get, Set $set) => $type === PartyLedgerEntry::TYPE_PAYMENT
                     ? AgreementPaymentChoice::autoSelect($get, $set, $this->record, PartyLedgerEntry::TYPE_PAYMENT) : null),
 
-            // Yalnız satışta (25.12): satış / tahsilatta müşterinin şantiyesi (boş = Genel, "+" ile aç); alış / ödemede yer yok.
-            \App\Support\Features::placesSalesOnly()
-                ? \App\Support\Forms\SiteSelect::make('project_id', fn () => $this->record->id, 'Boş = Genel.')
-                    ->visible(fn (Get $get) => in_array($type ?? $get('type'), self::SITE_TYPES, true))
-                : Select::make('project_id')
-                    ->label(Labels::project() . ' (opsiyonel)')
-                    ->options(fn () => Project::orderBy('name')->pluck('name', 'id'))
-                    ->searchable()
-                    ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
-                    ->visible(fn () => \App\Support\Features::places()),
+            // Müşterinin şantiyesi (25.12 / 26.12): satış / tahsilatta müşterinin şantiyeleri (boş = Genel, "+" ile aç);
+            // alış / ödemede bütün açık yerler. Kendi yerlerim: hepsinde bütün yerler. Panelde hep görünür, isteğe bağlı.
+            \App\Support\Forms\SiteSelect::make('project_id', fn () => $this->record->id, 'Boş = Genel.')
+                ->visible(fn (Get $get) => \App\Support\Features::placeSaleCustomer() && in_array($type ?? $get('type'), self::SITE_TYPES, true)),
+            Select::make('project_id')
+                ->label(Labels::project() . ' (opsiyonel)')
+                ->options(fn ($state) => Project::where(fn ($q) => $q->whereIn('status', \App\Support\SiteProjects::OPEN)->orWhere('id', $state))
+                    ->orderBy('name')->pluck('name', 'id'))
+                ->searchable()
+                ->helperText('Etiket/çıktı içindir — proje maliyet raporuna girmez.')
+                ->visible(fn (Get $get) => \App\Support\Features::places()
+                    && ! (\App\Support\Features::placeSaleCustomer() && in_array($type ?? $get('type'), self::SITE_TYPES, true))),
 
             TextInput::make('description')
                 ->label('Açıklama')
@@ -415,7 +417,7 @@ class EditParty extends EditRecord
                     ->options(fn () => Project::whereNotIn('status', ['cancelled'])->orderBy('name')->pluck('name', 'id'))
                     ->placeholder('Genel')
                     ->helperText(fn () => \App\Support\Features::placeCost() ? 'Alışın maliyeti bu yere yazılır (ürünler stoğa da girer).' : 'Ürünsüz alışın maliyeti bu şubeye yazılır.')
-                    ->visible(fn (Get $get) => \App\Support\Features::placesOnCosts() && (\App\Support\Features::placeCost() || empty($get('lines')))),
+                    ->visible(fn (Get $get) => \App\Support\Features::places() && (\App\Support\Features::placeCost() || empty($get('lines')))),
                 MoneyInput::make('manual_amount', 'Ürünsüz tutar')
                     ->required(false)
                     ->helperText('Ürün seçmeden alış (ör. nakliye, usta, stok tutmadığın bir malzeme).'),
@@ -1014,7 +1016,7 @@ class EditParty extends EditRecord
                     ->live(),
                 // Çekler — yalnız "Çek" seçilince; müşteri farklı vadeli birden çok çek verebilir (Yıldız 23.10).
                 $this->chequesRepeater('Çeklerin toplamı tahsilat tutarına eşit olmalı. Her çek vadesinden önce WhatsApp\'tan hatırlatılır.'),
-                \App\Support\Features::placesSalesOnly()
+                \App\Support\Features::placeSaleCustomer()
                     ? \App\Support\Forms\SiteSelect::make('project_id', fn () => $this->record->id, 'Boş = Genel.')
                     : Select::make('project_id')
                         ->label(Labels::project() . ' (opsiyonel)')

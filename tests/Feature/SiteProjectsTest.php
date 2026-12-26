@@ -39,16 +39,37 @@ class SiteProjectsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->mode(FeatureSettings::PLACE_SCOPE_SALES);
+        $this->kamuran();
         $this->actingAs(User::factory()->create());
         $this->ahmet = Party::create(['name' => 'Şantiye Testi Ahmet İnşaat']);
         $this->mehmet = Party::create(['name' => 'Şantiye Testi Mehmet Yapı']);
     }
 
-    private function mode(string $scope): void
+    /** Hub'da açıkça kaydedilmiş ayar (26.12). */
+    private function mode(string $saleMode, array $ask, string $profile = 'trade', array $mods = []): void
     {
-        config(['modules' => ModuleProfiles::resolve('trade', ['smart_assistant' => true, 'projects' => true, 'report_project' => true, 'dashboard' => true]),
-            'app.profile' => 'trade', 'app.project_label' => 'Şantiye', 'app.place_scope' => $scope]);
+        config(['modules' => ModuleProfiles::resolve($profile, ['smart_assistant' => true, 'projects' => true, 'report_project' => true, 'dashboard' => true] + $mods),
+            'app.profile' => $profile, 'app.project_label' => 'Şantiye', 'app.place_scope' => null,
+            'app.place_sale_mode' => $saleMode, 'app.place_ask' => $ask]);
+    }
+
+    /** Yen Yapı: satışta müşterinin şantiyesi, WhatsApp alış / giderde sormaz. */
+    private function kamuran(): void
+    {
+        $this->mode(FeatureSettings::PLACE_SALE_CUSTOMER, ['sale' => true, 'purchase' => false, 'expense' => false]);
+    }
+
+    private function own(): void
+    {
+        $this->mode(FeatureSettings::PLACE_SALE_OWN, ['sale' => true, 'purchase' => true, 'expense' => true]);
+    }
+
+    /** Ayarı hiç kaydedilmemiş (bugünkü) firma: davranış paket + eski anahtarlardan türetilir. */
+    private function legacy(string $profile, array $mods = []): void
+    {
+        config(['modules' => ModuleProfiles::resolve($profile, ['smart_assistant' => true, 'projects' => true, 'expenses' => true] + $mods),
+            'app.profile' => $profile, 'app.project_label' => 'Şantiye', 'app.place_scope' => null,
+            'app.place_sale_mode' => null, 'app.place_ask' => null]);
     }
 
     private function site(string $name, ?Party $party, string $status = 'active'): Project
@@ -56,35 +77,48 @@ class SiteProjectsTest extends TestCase
         return Project::create(['name' => $name, 'party_id' => $party?->id, 'status' => $status]);
     }
 
-    public function test_hub_setting_is_saved_and_sales_only_turns_off_place_reports(): void
+    public function test_hub_form_saves_whatsapp_questions_and_sale_mode(): void
     {
-        $form = ['feat_places' => true, 'feat_stock' => true, 'feat_place_reports' => true, 'feat_place_cost' => true, 'place_scope' => 'sales'];
+        $form = ['feat_places' => true, 'feat_stock' => true, 'feat_land_share' => true, 'place_ask_sale' => true, 'place_ask_purchase' => false,
+            'place_ask_expense' => false, 'place_sale_mode' => 'customer'];
         $s = HubFirm::settingsFromFeaturesForm($form);
-        $this->assertSame('sales', $s['place_scope']);
-        $this->assertFalse($s['features']['place_reports']);
-        $this->assertFalse($s['features']['place_cost']);
+        $this->assertSame(['sale' => true, 'purchase' => false, 'expense' => false], $s['place_ask']);
+        $this->assertSame('customer', $s['place_sale_mode'], 'Hisse / Emlak açıkken de seçilir');
+        $this->assertFalse($s['features']['place_cost'], 'alışta sormuyorsa ürünlü alış yere yazılmaz');
+        $this->assertTrue(HubFirm::settingsFromFeaturesForm(['feat_places' => true, 'feat_stock' => true, 'place_ask_purchase' => true])['features']['place_cost'],
+            'çiftlik: stok + alışta sor = ürünlü alış da yere');
 
-        $this->assertSame('all', HubFirm::settingsFromFeaturesForm(['feat_places' => false, 'place_scope' => 'sales'])['place_scope'], 'Yerler kapalıysa her işte');
-        $this->assertSame('all', HubFirm::settingsFromFeaturesForm(['feat_places' => true, 'feat_land_share' => true, 'place_scope' => 'sales'])['place_scope'], 'Hisse yeri inşaat yeri');
-        $this->assertSame('all', (new HubFirm(['settings' => []]))->settingsWithDefaults()['place_scope'], 'eski firmalar her işte');
-
-        $firm = new HubFirm(['settings' => $s]);
-        $this->assertSame('sales', $firm->featuresFormData()['place_scope']);
+        $data = (new HubFirm(['settings' => $s]))->featuresFormData();
+        $this->assertSame([true, false, false, 'customer'], [$data['place_ask_sale'], $data['place_ask_purchase'], $data['place_ask_expense'], $data['place_sale_mode']]);
     }
 
-    public function test_sales_only_hides_cost_places_reports_and_project_menu_default_keeps_them(): void
+    /** Ayar kaydedilmemiş canlı firmalar: hub'da gördüğün = bugünkü davranış (Akkuş / Yıldız kararıyla). */
+    public function test_existing_firms_are_shown_with_their_current_behaviour(): void
     {
-        $this->assertTrue(Features::placesSalesOnly());
-        $this->assertFalse(Features::placesOnCosts());
-        $this->assertFalse(Features::placeReports());
-        $this->assertFalse(Features::dashboard());
-        $this->assertFalse(ProjectResource::shouldRegisterNavigation());
-        $this->assertTrue(ProjectResource::canAccess(), 'eski bağlantılar açılır');
+        $form = fn (array $settings) => (new HubFirm(['settings' => $settings]))->featuresFormData();
+        $pick = fn (array $d) => [$d['place_ask_sale'], $d['place_ask_purchase'], $d['place_ask_expense'], $d['place_sale_mode']];
 
-        $this->mode(FeatureSettings::PLACE_SCOPE_ALL);
-        $this->assertFalse(Features::placesSalesOnly());
-        $this->assertTrue(Features::placesOnCosts());
-        $this->assertTrue(Features::placeReports());
+        $this->assertSame([true, true, true, 'own'], $pick($form(['profile' => 'muteahhit', 'features' => ['places' => true, 'expenses' => true]])), 'Muhasebe');
+        $this->assertSame([true, true, true, 'own'], $pick($form(['profile' => 'trade', 'features' => ['places' => true, 'stock' => true, 'place_cost' => true]])), 'Çiftlik');
+        $this->assertSame([true, false, true, 'own'], $pick($form(['profile' => 'trade', 'features' => ['places' => true, 'stock' => true]])), 'Akkuş: alışta şube yok');
+        $this->assertSame([true, false, true, 'customer'], $pick($form(['profile' => 'mimar', 'features' => ['places' => true, 'land_share' => true]])), 'Yıldız');
+        $this->assertSame([true, false, false, 'customer'], $pick($form(['profile' => 'mimar', 'place_scope' => 'sales', 'features' => ['places' => true]])), '25.12 yalnız satışta');
+    }
+
+    public function test_panel_always_shows_place_menu_hidden_only_for_customer_site_firm(): void
+    {
+        $this->assertTrue(Features::places(), 'panelde yer kutusu Yerler açıksa hep');
+        $this->assertTrue(Features::placeSaleCustomer());
+        $this->assertFalse(ProjectResource::shouldRegisterNavigation(), 'Kamuran: şantiyeler müşteri sayfasında');
+        $this->assertTrue(ProjectResource::canAccess(), 'eski bağlantılar açılır');
+        $this->assertTrue(Features::placeReports(), 'Raporlar kendi anahtarı');
+
+        $this->legacy('mimar', ['land_share' => true]);
+        $this->assertTrue(Features::placeSaleCustomer(), 'Yıldız: satışta müşterinin şantiyesi');
+        $this->assertTrue(ProjectResource::shouldRegisterNavigation(), 'Hisse / Emlak için menü kalır');
+
+        $this->own();
+        $this->assertFalse(Features::placeSaleCustomer());
         $this->assertTrue(ProjectResource::shouldRegisterNavigation());
     }
 
@@ -99,9 +133,13 @@ class SiteProjectsTest extends TestCase
         $this->assertSame([], SiteProjects::saleOptions(null), 'müşteri yoksa yalnız Genel');
         $this->assertArrayHasKey($m1->id, SiteProjects::saleOptions($this->ahmet->id, $m1->id), 'seçili olan listede kalır');
 
-        $this->mode(FeatureSettings::PLACE_SCOPE_ALL);
-        $this->assertArrayHasKey($a1->id, SiteProjects::saleOptions($this->ahmet->id), 'her işte: bugünkü gibi müşterinin projeleri');
-        $this->assertArrayHasKey($general->id, SiteProjects::saleOptions(Party::create(['name' => 'Şantiye Testi Projesiz'])->id), 'projesi yoksa hepsi');
+        $this->own();
+        $this->assertArrayHasKey($a1->id, SiteProjects::saleOptions($this->ahmet->id), 'kendi yerlerim: bugünkü gibi müşterinin projeleri');
+        $noProject = Party::create(['name' => 'Şantiye Testi Projesiz'])->id;
+        $this->assertArrayHasKey($general->id, SiteProjects::saleOptions($noProject), 'projesi yoksa hepsi');
+        $done = $this->site('Şantiye Testi Ortak Bitti', null, 'completed');
+        $this->assertArrayNotHasKey($done->id, SiteProjects::saleOptions($noProject), 'tamamlanan yeni satışta çıkmaz (26.12)');
+        $this->assertArrayHasKey($done->id, SiteProjects::saleOptions($noProject, $done->id), 'eski kayıttaki seçili kalır');
     }
 
     public function test_new_site_from_sale_binds_to_customer_and_does_not_duplicate(): void
@@ -212,11 +250,50 @@ class SiteProjectsTest extends TestCase
         $this->assertTrue($one['project_needed']);
     }
 
-    public function test_default_mode_whatsapp_unchanged(): void
+    public function test_plus_in_own_mode_does_not_bind_place_to_customer(): void
     {
-        $this->mode(FeatureSettings::PLACE_SCOPE_ALL);
+        $this->own();
+        Livewire::test(\App\Filament\Resources\Sales\Pages\CreateSale::class)
+            ->fillForm(['party_id' => $this->ahmet->id])
+            ->callAction(\Filament\Actions\Testing\TestAction::make('createOption')->schemaComponent('project_id'), ['name' => 'Şantiye Testi Yeni Şube'])
+            ->assertHasNoActionErrors();
+        $this->assertNull(Project::where('name', 'Şantiye Testi Yeni Şube')->sole()->party_id, 'şube müşterinin değil');
+    }
+
+    /** Akkuş (eski ayar): alışta şube sorulmaz — ürünlü de ürünsüz de; satış / gider eskisi gibi. */
+    public function test_bakery_purchase_not_asked_expense_still_asked(): void
+    {
+        $this->legacy('trade', ['stock' => true]);
+        $branch = $this->site('Şantiye Testi Şube A', null);
+        $this->site('Şantiye Testi Şube B', null);
+
+        $plain = ProjectChoice::prepare(['kind' => 'purchase', 'amount' => 500, 'party_id' => $this->mehmet->id, 'project_id' => $branch->id], self::PHONE);
+        $this->assertNull($plain['project_id'], 'ürünsüz alış da Genel');
+        $this->assertArrayNotHasKey('project_needed', $plain);
+        $this->assertTrue(ProjectChoice::prepare(['kind' => 'expense', 'amount' => 500], self::PHONE)['project_needed'], 'giderde sorulur');
+        $this->assertFalse(Features::placeCost(), 'ürünlü alış ortak stok');
+    }
+
+    /** Yıldız (eski ayar, mimar): alışta sorulmaz; satışta şantiyesi olan müşteride sorulur, olmayanda Genel. */
+    public function test_architect_sale_asks_only_customers_with_sites(): void
+    {
+        $this->legacy('mimar', ['land_share' => true, 'property_tax' => true]);
+        $this->site('Şantiye Testi Erol Projesi', $this->ahmet);
+        $this->site('Şantiye Testi Bağımsız Proje', null);
+
+        $this->assertTrue(ProjectChoice::prepare(['kind' => 'sale', 'party_id' => $this->ahmet->id, 'amount' => 30000], self::PHONE)['project_needed']);
+        $none = ProjectChoice::prepare(['kind' => 'sale', 'party_id' => $this->mehmet->id, 'amount' => 5000], self::PHONE);
+        $this->assertArrayNotHasKey('project_needed', $none, 'şantiyesi yok → Genel');
+        $purchase = ProjectChoice::prepare(['kind' => 'purchase', 'amount' => 500, 'party_id' => $this->mehmet->id], self::PHONE);
+        $this->assertArrayNotHasKey('project_needed', $purchase);
+    }
+
+    /** Müteahhit (eski ayar): bugünkü gibi alış ve giderde her seferinde sorar. */
+    public function test_contractor_unchanged(): void
+    {
+        $this->legacy('muteahhit');
         $this->site('Şantiye Testi Her İşte', null);
-        $expense = ProjectChoice::prepare(['kind' => 'expense', 'amount' => 500], self::PHONE);
-        $this->assertTrue($expense['project_needed'], 'her işte: giderde sorulur (22.10)');
+        $this->assertTrue(ProjectChoice::prepare(['kind' => 'expense', 'amount' => 500], self::PHONE)['project_needed']);
+        $this->assertTrue(ProjectChoice::prepare(['kind' => 'purchase', 'amount' => 500, 'party_id' => $this->mehmet->id], self::PHONE)['project_needed']);
     }
 }

@@ -54,7 +54,7 @@ class ProjectResource extends Resource
     /** Yalnız satışta (25.12): şantiyeler müşteri sayfasından / satıştan yönetilir — menüde yok; adres eski bağlantılar için açık. */
     public static function shouldRegisterNavigation(): bool
     {
-        return parent::shouldRegisterNavigation() && ! \App\Support\Features::placesSalesOnly();
+        return parent::shouldRegisterNavigation() && \App\Support\Features::projectsMenu();
     }
 
     /** Projesiz kurulum (ör. alacak-verecek esnafı): menüde yok, adresle de açılmaz. */
