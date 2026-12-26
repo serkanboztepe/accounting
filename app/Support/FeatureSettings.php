@@ -68,16 +68,28 @@ final class FeatureSettings
      */
     public const PLACE_ASK_GROUPS = ['sale' => 'Satış', 'purchase' => 'Alış', 'expense' => 'Gider'];
 
-    /** Satışta hangi yerler (settings.place_sale_mode, 26.12): own = kendi yerlerim (şube / proje) · customer = müşterinin şantiyesi. */
+    /** ESKİ (26.12 sabah, settings.place_sale_mode): own | customer — yalnız place_sale boşken okunur. */
     public const PLACE_SALE_OWN = 'own';
+
+    /**
+     * Satışta WhatsApp yer sorusu (settings.place_sale, 26.12): none = sorma · cash = yalnız kasa satışında (fırın: veresiyede
+     * sormaz) · every = her satışta (müteahhit) · customer = müşterinin şantiyesi varsa (Kamuran; panel listesi de müşterinin).
+     */
+    public const PLACE_SALE_NONE = 'none';
+
+    public const PLACE_SALE_CASH = 'cash';
+
+    public const PLACE_SALE_EVERY = 'every';
 
     public const PLACE_SALE_CUSTOMER = 'customer';
 
-    public const PLACE_SALE_MODES = [self::PLACE_SALE_OWN, self::PLACE_SALE_CUSTOMER];
+    public const PLACE_SALE_MODES = [self::PLACE_SALE_NONE, self::PLACE_SALE_CASH, self::PLACE_SALE_EVERY, self::PLACE_SALE_CUSTOMER];
 
-    public const PLACE_SALE_MODE_LABELS = [
-        self::PLACE_SALE_OWN      => 'Kendi yerlerim (şube / proje)',
-        self::PLACE_SALE_CUSTOMER => 'Müşterinin şantiyesi',
+    public const PLACE_SALE_LABELS = [
+        self::PLACE_SALE_NONE     => 'Sorma',
+        self::PLACE_SALE_CASH     => 'Yalnız kasa satışında',
+        self::PLACE_SALE_EVERY    => 'Her satışta',
+        self::PLACE_SALE_CUSTOMER => 'Müşterinin şantiyesi varsa',
     ];
 
     /** Anlaşma yönü (settings.agreement_direction, 31.10) — değerler Agreement::DIRECTION_* ile aynı + both. */

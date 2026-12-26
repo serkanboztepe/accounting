@@ -101,12 +101,14 @@ class WhatsappNoProjectTest extends TestCase
         $this->assertStringContainsString('listede OLMAYAN bir proje/şantiye', ExpenseContext::build(), 'AI liste dışı adı önerir');
     }
 
-    /** Pozitif kontrol: mimar ve şubeli fırın eskisi gibi — proje yokken sorulmaz, menüde yeni ad yok. */
+    /** 26.12: paketten bağımsız — giderde sorulan her firmada proje yokken de adı istenir (eskiden mimar / fırında sessizce Genel). */
     public function test_architect_and_bakery_unchanged(): void
     {
         foreach (['mimar', 'trade'] as $profile) {
             $this->profile($profile);
-            $this->assertArrayNotHasKey('project_needed', ProjectChoice::prepare($this->expense(), self::PHONE), "{$profile}: proje yokken sorulmaz");
+            $draft = ProjectChoice::prepare($this->expense(), self::PHONE);
+            $this->assertTrue($draft['project_needed'], "{$profile}: proje yokken de sorulur");
+            $this->assertStringContainsString('Adını yaz (0 = Genel)', (string) ProjectChoice::blocker($draft));
             $this->assertStringNotContainsString('listede OLMAYAN bir proje', ExpenseContext::build());
         }
 

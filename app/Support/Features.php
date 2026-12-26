@@ -53,6 +53,9 @@ final class Features
         if (! self::places()) {
             return false;
         }
+        if ($group === 'sale') {
+            return self::placeSale() !== FeatureSettings::PLACE_SALE_NONE;
+        }
         $ask = config('app.place_ask');
         if (! is_array($ask)) {
             $ask = self::legacyPlaceAsk(config('app.profile'), config('app.place_scope'), self::stock(), self::on('place_cost'));
@@ -79,22 +82,46 @@ final class Features
         return ['sale' => true, 'purchase' => ! $stock || $placeCost, 'expense' => true];
     }
 
-    public static function legacyPlaceSaleMode(?string $profile, ?string $scope): string
-    {
-        return $scope === FeatureSettings::PLACE_SCOPE_SALES || $profile === 'mimar'
-            ? FeatureSettings::PLACE_SALE_CUSTOMER : FeatureSettings::PLACE_SALE_OWN;
-    }
-
-    /** Satışta yer = müşterinin şantiyesi (26.12): listede yalnız o müşterinin açık şantiyeleri, yoksa Genel. */
-    public static function placeSaleCustomer(): bool
+    /**
+     * Satışta WhatsApp yer sorusu (hub "Satışta: Sorma / Yalnız kasa satışında / Her satışta / Müşterinin şantiyesi varsa", 26.12).
+     */
+    public static function placeSale(): string
     {
         if (! self::places()) {
-            return false;
+            return FeatureSettings::PLACE_SALE_NONE;
         }
-        $mode = config('app.place_sale_mode');
+        $v = config('app.place_sale');
+        if (in_array($v, FeatureSettings::PLACE_SALE_MODES, true)) {
+            return $v;
+        }
 
-        return (in_array($mode, FeatureSettings::PLACE_SALE_MODES, true)
-            ? $mode : self::legacyPlaceSaleMode(config('app.profile'), config('app.place_scope'))) === FeatureSettings::PLACE_SALE_CUSTOMER;
+        return self::legacyPlaceSale(config('app.profile'), config('app.place_scope'), self::stock(), self::on('place_cost'),
+            config('app.place_ask'), config('app.place_sale_mode'));
+    }
+
+    /**
+     * place_sale kaydedilmemiş firma: 26.12 sabahki ayar (place_ask.sale + place_sale_mode) varsa ondan, yoksa pakete göre —
+     * mimar sorma (Yıldız kararı), stok ortak fırın yalnız kasada (Akkuş: veresiyede sorulmaz), diğerleri her satışta.
+     */
+    public static function legacyPlaceSale(?string $profile, ?string $scope, bool $stock, bool $placeCost, mixed $ask = null, ?string $mode = null): string
+    {
+        if (is_array($ask) && empty($ask['sale'])) {
+            return FeatureSettings::PLACE_SALE_NONE;
+        }
+        if ($mode === FeatureSettings::PLACE_SALE_CUSTOMER || (! is_array($ask) && $scope === FeatureSettings::PLACE_SCOPE_SALES)) {
+            return FeatureSettings::PLACE_SALE_CUSTOMER;
+        }
+        if ($profile === 'mimar' && ! is_array($ask)) {
+            return FeatureSettings::PLACE_SALE_NONE;
+        }
+
+        return $stock && ! $placeCost && $profile !== 'muteahhit' ? FeatureSettings::PLACE_SALE_CASH : FeatureSettings::PLACE_SALE_EVERY;
+    }
+
+    /** Satışta yer = müşterinin şantiyesi: listede yalnız o müşterinin açık şantiyeleri, yoksa Genel. */
+    public static function placeSaleCustomer(): bool
+    {
+        return self::placeSale() === FeatureSettings::PLACE_SALE_CUSTOMER;
     }
 
     /** Projeler menüsü: şantiyeler yalnız müşteri sayfasından yönetiliyorsa gizli (adres açık). */

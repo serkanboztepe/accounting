@@ -552,9 +552,8 @@ final class OperationAdapter
             $reminder !== null => isset($target) && $target ? \App\Support\Reminders::changeSummary($target, $reminder) : \App\Support\Reminders::summary($reminder),
             default => DraftGaps::label($d),
         };
-        if ($lines = ProjectChoice::lines($d)) {
-            $lines = array_filter($lines, fn ($l) => ! str_contains($l, 'Hangi')); // menü satırı değil, yalnız seçilen yer
-            $card .= $lines ? "\n" . implode("\n", $lines) : '';
+        if ($lines = ProjectChoice::agentLines($d)) { // menü satırı değil, yalnız seçilen / önerilen yer
+            $card .= "\n" . implode("\n", $lines);
         }
 
         return ['draft' => $d, 'issues' => [], 'warnings' => array_map([self::class, 'plain'], DraftWarnings::for($d)), 'card' => trim($card)];

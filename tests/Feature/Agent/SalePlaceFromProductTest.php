@@ -33,7 +33,7 @@ class SalePlaceFromProductTest extends TestCase
     {
         parent::setUp();
         config(['modules' => ModuleProfiles::resolve('trade', ['smart_assistant' => true, 'projects' => true]), 'app.profile' => 'trade',
-            'app.project_label' => 'Yer']);
+            'app.project_label' => 'Yer', 'app.place_sale' => 'every']); // Çiftlik: her satışta (26.12)
         $this->actingAs(User::factory()->create());
         WhatsappPendingExpense::where('phone', self::PHONE)->update(['status' => 'superseded']);
         $this->farm = Project::create(['name' => 'Yer Testi Çiftlik', 'status' => 'active']);

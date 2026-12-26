@@ -22,7 +22,7 @@ class ExpenseForm
                 ->default(now())
                 ->required(),
             MoneyInput::make('amount'),
-            Select::make('project_id')
+            \App\Support\Forms\SiteSelect::creatable(Select::make('project_id'))
                 ->label(Labels::project())
                 ->relationship('project', 'name')
                 ->searchable()

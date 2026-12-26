@@ -276,7 +276,8 @@ class AgentProposalTest extends TestCase
         $this->assertStringContainsString('kime sattı', $p['issues'][0]);
         $this->assertSame($rows, PartyLedgerEntry::count(), 'yazmadı');
 
-        $p = $this->propose($this->rec(['kind' => 'sale', 'party_id' => $party->id, 'amount' => 315000, 'paid' => true, 'description' => 'Yıkım demir + kapı pencere']));
+        // no_project: 26.12'den beri müteahhitte her satışta proje sorulur — burada müşteri "genel" demiş.
+        $p = $this->propose($this->rec(['kind' => 'sale', 'party_id' => $party->id, 'amount' => 315000, 'paid' => true, 'description' => 'Yıkım demir + kapı pencere', 'no_project' => true]));
         $this->assertTrue($p['ok'], 'müşteri söylediyse (işaret yok) kart olur');
     }
 

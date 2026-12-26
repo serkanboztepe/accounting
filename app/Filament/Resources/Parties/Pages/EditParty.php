@@ -163,7 +163,7 @@ class EditParty extends EditRecord
             // alış / ödemede bütün açık yerler. Kendi yerlerim: hepsinde bütün yerler. Panelde hep görünür, isteğe bağlı.
             \App\Support\Forms\SiteSelect::make('project_id', fn () => $this->record->id, 'Boş = Genel.')
                 ->visible(fn (Get $get) => \App\Support\Features::placeSaleCustomer() && in_array($type ?? $get('type'), self::SITE_TYPES, true)),
-            Select::make('project_id')
+            \App\Support\Forms\SiteSelect::creatable(Select::make('project_id'))
                 ->label(Labels::project() . ' (opsiyonel)')
                 ->options(fn ($state) => Project::where(fn ($q) => $q->whereIn('status', \App\Support\SiteProjects::OPEN)->orWhere('id', $state))
                     ->orderBy('name')->pluck('name', 'id'))
@@ -412,7 +412,7 @@ class EditParty extends EditRecord
                 TradeLines::repeater('in'),
                 // Şube/proje yalnız ürünsüz alışta: "Ürün ekle" deyince gizlenir, satır silinince geri gelir
                 // (ürünlü alış işletme geneli, Serkan 16.10). "Alışı yere yaz" açık firmada (çiftlik) ürünlü alışta da görünür.
-                Select::make('project_id')
+                \App\Support\Forms\SiteSelect::creatable(Select::make('project_id'))
                     ->label(fn () => Labels::project())
                     ->options(fn () => Project::whereNotIn('status', ['cancelled'])->orderBy('name')->pluck('name', 'id'))
                     ->placeholder('Genel')

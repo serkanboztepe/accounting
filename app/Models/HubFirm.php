@@ -54,7 +54,8 @@ class HubFirm extends Model
         'party_groups'        => null,  // kişi grupları: trade | personal; boş = trade (FeatureSettings::PARTY_GROUPS_*)
         'place_scope'         => null,  // ESKİ (25.12): all | sales — yalnız place_ask boşken eski davranışı türetmek için okunur
         'place_ask'           => null,  // 26.12: WhatsApp'ta yer sorulan kayıtlar {sale, purchase, expense}; boş = eski davranıştan
-        'place_sale_mode'     => null,  // 26.12: satışta own (kendi yerlerim) | customer (müşterinin şantiyesi); boş = eski davranıştan
+        'place_sale_mode'     => null,  // ESKİ (26.12 sabah): own | customer — yalnız place_sale boşken okunur
+        'place_sale'          => null,  // 26.12: satışta none | cash | every | customer (FeatureSettings::PLACE_SALE_*); boş = eskiden türetilir
         'sector'              => null,  // işletme türü (config/sectors.php) — asistan karşısındakinin işini bilsin; paketten ayrı
         'business_note'       => null,  // tek satır işletme notu ("çoğunlukla vadeli çekle öder")
     ];
@@ -142,7 +143,8 @@ class HubFirm extends Model
                 ? $s['place_scope'] : FeatureSettings::PLACE_SCOPE_ALL,
             'place_ask'           => is_array($s['place_ask'] ?? null)
                 ? collect(FeatureSettings::PLACE_ASK_GROUPS)->mapWithKeys(fn ($l, $k) => [$k => (bool) ($s['place_ask'][$k] ?? false)])->all() : null,
-            'place_sale_mode'     => in_array($s['place_sale_mode'] ?? null, FeatureSettings::PLACE_SALE_MODES, true) ? $s['place_sale_mode'] : null,
+            'place_sale_mode'     => in_array($s['place_sale_mode'] ?? null, [FeatureSettings::PLACE_SALE_OWN, FeatureSettings::PLACE_SALE_CUSTOMER], true) ? $s['place_sale_mode'] : null,
+            'place_sale'          => in_array($s['place_sale'] ?? null, FeatureSettings::PLACE_SALE_MODES, true) ? $s['place_sale'] : null,
             'sector'              => array_key_exists((string) ($s['sector'] ?? ''), (array) config('sectors')) ? $s['sector'] : null,
             'business_note'       => is_string($s['business_note'] ?? null) && trim($s['business_note']) !== '' ? mb_substr(trim($s['business_note']), 0, 300) : null,
             'features'            => is_array($s['features'] ?? null) ? FeatureSettings::normalizeFeatures($s['features']) : null,
@@ -177,10 +179,10 @@ class HubFirm extends Model
             ->mapWithKeys(fn (string $k) => [$k => (bool) ($data["feat_{$k}"] ?? false)])->all());
         // 26.12: WhatsApp'ta yer sorulan kayıtlar + satışta hangi yerler. "Alışı yere yaz" (place_cost) artık ayrı anahtar değil:
         // stoklu firmada alışta yer soruluyorsa ürünlü alış da yere yazılır (çiftlik), sorulmuyorsa stok ortak (fırın).
-        $ask = collect(FeatureSettings::PLACE_ASK_GROUPS)->mapWithKeys(fn ($l, $k) => [$k => (bool) ($data["place_ask_{$k}"] ?? false)])->all();
+        $sale = in_array($data['place_sale'] ?? null, FeatureSettings::PLACE_SALE_MODES, true) ? $data['place_sale'] : FeatureSettings::PLACE_SALE_EVERY;
+        $ask = ['sale' => $sale !== FeatureSettings::PLACE_SALE_NONE, 'purchase' => (bool) ($data['place_ask_purchase'] ?? false),
+            'expense' => (bool) ($data['place_ask_expense'] ?? false)];
         $features['place_cost'] = $features['places'] && $features['stock'] && $ask['purchase'];
-        $saleMode = in_array($data['place_sale_mode'] ?? null, FeatureSettings::PLACE_SALE_MODES, true)
-            ? $data['place_sale_mode'] : FeatureSettings::PLACE_SALE_OWN;
         $label = in_array($data['project_label'] ?? null, FeatureSettings::PLACE_LABELS, true) ? $data['project_label'] : null;
         $days = array_filter(array_map('trim', explode(',', (string) ($data['check_reminder_days'] ?? ''))), 'strlen');
 
@@ -195,7 +197,8 @@ class HubFirm extends Model
             'party_groups'        => ! empty($data['personal_parties']) ? FeatureSettings::PARTY_GROUPS_PERSONAL : FeatureSettings::PARTY_GROUPS_TRADE,
             'place_scope'         => null,
             'place_ask'           => $ask,
-            'place_sale_mode'     => $saleMode,
+            'place_sale_mode'     => null,
+            'place_sale'          => $sale,
             'profile'             => FeatureSettings::deriveProfile($features, $label ?? 'Proje'),
             'cari_lock'           => (bool) ($data['cari_lock'] ?? false),
             'cari_lock_minutes'   => (int) (($data['cari_lock_minutes'] ?? null) ?: 5),
@@ -217,7 +220,6 @@ class HubFirm extends Model
             'project_label'       => $s['project_label'] ?? FeatureSettings::legacyPlaceLabel($s['profile']),
             'agreement_direction' => $s['agreement_direction'],
             'personal_parties'    => $s['party_groups'] === FeatureSettings::PARTY_GROUPS_PERSONAL,
-            'place_sale_mode'     => $s['place_sale_mode'] ?? \App\Support\Features::legacyPlaceSaleMode($s['profile'], $s['place_scope']),
             'sector'              => $s['sector'],
             'business_note'       => $s['business_note'],
             'cari_lock'           => $s['cari_lock'],
@@ -227,11 +229,13 @@ class HubFirm extends Model
         foreach ($saved['features'] as $k => $v) {
             $data["feat_{$k}"] = $v;
         }
-        $ask = $s['place_ask'] ?? \App\Support\Features::legacyPlaceAsk($s['profile'], $s['place_scope'],
-            (bool) ($saved['features']['stock'] ?? false), (bool) ($saved['features']['place_cost'] ?? false));
-        foreach ($ask as $k => $v) {
-            $data["place_ask_{$k}"] = $v;
-        }
+        $stock = (bool) ($saved['features']['stock'] ?? false);
+        $placeCost = (bool) ($saved['features']['place_cost'] ?? false);
+        $ask = $s['place_ask'] ?? \App\Support\Features::legacyPlaceAsk($s['profile'], $s['place_scope'], $stock, $placeCost);
+        $data['place_ask_purchase'] = $ask['purchase'];
+        $data['place_ask_expense'] = $ask['expense'];
+        $data['place_sale'] = $s['place_sale'] ?? \App\Support\Features::legacyPlaceSale($s['profile'], $s['place_scope'], $stock, $placeCost,
+            $s['place_ask'], $s['place_sale_mode']);
         foreach (FeatureSettings::ASSISTANT as $k) {
             $data["asst_{$k}"] = (bool) ($saved['assistant'][$k] ?? false);
         }

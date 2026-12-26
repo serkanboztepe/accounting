@@ -5,6 +5,7 @@ namespace App\Services\Whatsapp;
 use App\Models\PartyLedgerEntry;
 use App\Models\Project;
 use App\Models\WhatsappPendingExpense;
+use App\Support\FeatureSettings;
 use App\Support\Features;
 use App\Support\Labels;
 use App\Support\Phone;
@@ -137,8 +138,9 @@ final class ProjectChoice
         }
         $projects = self::projects($d);
         if ($projects->isEmpty()) {
-            // Hiç proje yokken maliyet sessizce Genel'e düşüyordu (Kaya İnşaat 06.11) — adı yazılabilen firmada sorulur.
-            if (self::alwaysAsk($d) && self::offersNewName($d)) {
+            // Hiç proje yokken sessizce Genel'e düşüyordu (Kaya İnşaat 06.11) — 26.12: hub'da sorulan her türde adı istenir
+            // (paketten bağımsız). Müşterinin şantiyesi: şantiyesi olmayan müşteri sorulmaz, Genel.
+            if (self::alwaysAsk($d) || self::everySale($d)) {
                 $d['project_needed'] = true;
             }
 
@@ -169,9 +171,20 @@ final class ProjectChoice
 
             return $d;
         }
+        // "Yalnız kasa satışında" (fırın, Akkuş): veresiye / kişiye satışta yer sorulmaz — mesajda geçerse yazılır, yoksa Genel.
+        if (self::group($d) === 'sale' && Features::placeSale() === FeatureSettings::PLACE_SALE_CASH && ! self::isCashSale($d)) {
+            return $d;
+        }
         $d['project_needed'] = true;
 
         return $d;
+    }
+
+    /** "Her satışta" (müteahhit): satış yeri seçilmeden / "Genel" denmeden kaydedilmez. */
+    private static function everySale(array $d): bool
+    {
+        // Anlaşmalı satış / teslim kendi kuralıyla (projesi anlaşmadan gelir) — yalnız düz satış.
+        return in_array($d['kind'] ?? null, self::SALE_KINDS, true) && Features::placeSale() === FeatureSettings::PLACE_SALE_EVERY;
     }
 
     /** Kasa (peşin satış) şubeli firmada şubesiz kaydedilmez. */
@@ -179,14 +192,18 @@ final class ProjectChoice
     {
         // Müşterinin şantiyesi (26.12): şantiyesi olan müşteriye satışta sorulur — ajan yolu soru satırını kartta göstermez,
         // engellemezsek sessizce Genel'e düşerdi.
-        if (! empty($d['project_needed']) && self::customerSites($d) && self::applies($d)) {
+        if (! empty($d['project_needed']) && (self::customerSites($d) || self::everySale($d)) && self::applies($d)) {
+            if (self::projects($d)->isEmpty()) {
+                return 'Hangi ' . mb_strtolower(Labels::project()) . '? Adını yaz, yeni açılır (0 = Genel).';
+            }
+
             return 'Hangi ' . mb_strtolower(Labels::project()) . '? Numarasını yaz (0 = Genel) ' . self::newNameHint() . '.';
         }
         if (! empty($d['project_needed']) && self::isCashSale($d)) {
             return 'Hangi ' . mb_strtolower(Labels::project()) . '? Numarasını yaz.';
         }
         if (! empty($d['project_needed']) && self::alwaysAsk($d) && self::applies($d)) {
-            if (self::offersNewName($d) && self::projects($d)->isEmpty()) {
+            if (self::projects($d)->isEmpty()) {
                 return 'Hangi ' . mb_strtolower(Labels::project()) . '? Adını yaz (0 = Genel).';
             }
 
@@ -224,7 +241,7 @@ final class ProjectChoice
             }
             $head = "{$icon} Hangi " . mb_strtolower($label) . '?';
             // Hiç kayıt yok: tek çıkış adını yazmak (Kaya İnşaat 06.11).
-            if ($projects->isEmpty() && self::offersNewName($d)) {
+            if ($projects->isEmpty()) {
                 $example = Features::placeCost() ? '"Tarla 123/50"' : '"Çamlık Konutları"';
 
                 return [$head . ' Henüz ' . mb_strtolower($label) . " yok — adını yaz (ör. {$example}) · *0* Genel"];
@@ -275,7 +292,7 @@ final class ProjectChoice
      */
     public static function offersNewName(array $d = []): bool
     {
-        return Features::placeCost() || config('app.profile') === 'muteahhit' || ($d !== [] && self::customerSites($d));
+        return Features::placeCost() || config('app.profile') === 'muteahhit' || ($d !== [] && (self::customerSites($d) || self::everySale($d)));
     }
 
     public static function newNameHint(): string
@@ -285,6 +302,23 @@ final class ProjectChoice
         }
 
         return Features::placeCost() ? 'ya da yeni yerin adını yaz' : 'ya da yeni projenin adını yaz';
+    }
+
+    /**
+     * Ajan yolu kartı (26.12): menü satırı ("Hangi …?") gösterilmez — soru blocker ile sorulur. Önerilen yer (müşterinin son yeri)
+     * kartta açıkça yazar; eskiden menüyle birlikte silinip sessizce kayda geçiyordu.
+     */
+    public static function agentLines(array $d): array
+    {
+        if (! empty($d['project_suggested']) && empty($d['project_needed']) && ! empty($d['project_id']) && self::applies($d)
+            && ($p = Project::find($d['project_id']))) {
+            $label = Labels::project();
+            $icon = $label === 'Şube' ? '🏪' : '🏗';
+
+            return ["{$icon} {$label}: {$p->name} (son kayıttaki — değiştirmek için " . mb_strtolower($label) . ' adını yaz)'];
+        }
+
+        return array_values(array_filter(self::lines($d), fn ($l) => ! str_contains($l, 'Hangi')));
     }
 
     public static function menuShown(array $d): bool

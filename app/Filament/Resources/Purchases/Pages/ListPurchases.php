@@ -110,7 +110,7 @@ class ListPurchases extends ListRecords
 
                 // Proje / Şube (firmada açıksa) yalnız ürünsüz alışta: "Ürün ekle" deyince gizlenir, satır silinince geri gelir
                 // (ürünlü alış işletme geneli, Serkan 16.10). "Alışı yere yaz" açık firmada (çiftlik) ürünlü alışta da görünür.
-                Select::make('project_id')
+                \App\Support\Forms\SiteSelect::creatable(Select::make('project_id'))
                     ->label(fn () => Labels::project())
                     ->options(fn () => \App\Models\Project::whereNotIn('status', ['cancelled'])->orderBy('name')->pluck('name', 'id'))
                     ->placeholder('Genel')

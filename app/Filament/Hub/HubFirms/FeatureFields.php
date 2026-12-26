@@ -65,26 +65,27 @@ final class FeatureFields
                         ->default('Proje')
                         ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get))
                         ->helperText('Panelde ve WhatsApp\'ta görünen ad. Yalnız ad — başka bir şeyi değiştirmez.'),
-                    // 26.12: panelde yer kutusu Yerler açıksa hep görünür (isteğe bağlı); bu üçü yalnız WhatsApp'ı yönetir — paketten bağımsız.
-                    \Filament\Schemas\Components\Fieldset::make('WhatsApp\'ta sorulsun')
-                        ->columns(3)
+                    // 26.12: WhatsApp'ın "hangi yer?" sorusu — paketten bağımsız. Panelde yer kutusu Yerler açıksa hep görünür (isteğe bağlı).
+                    \Filament\Schemas\Components\Fieldset::make('place_ask_box')
+                        ->label(fn (Get $get) => 'WhatsApp "hangi ' . mb_strtolower((string) ($get('project_label') ?: 'Proje')) . '?" diye sorsun mu?')
+                        ->columns(1)
                         ->schema([
-                            Toggle::make('place_ask_sale')->label('Satış'),
-                            Toggle::make('place_ask_purchase')->label('Alış'),
-                            Toggle::make('place_ask_expense')->label('Gider')
+                            Radio::make('place_sale')->label('Satışta')
+                                ->options(FeatureSettings::PLACE_SALE_LABELS)
+                                ->descriptions([
+                                    FeatureSettings::PLACE_SALE_NONE     => 'Satışa yer yazılmaz (panelden seçilebilir).',
+                                    FeatureSettings::PLACE_SALE_CASH     => 'Fırın gibi: kişisiz peşin satışta (kasa) sorar; veresiyede sormaz, mesajda geçerse yazar.',
+                                    FeatureSettings::PLACE_SALE_EVERY    => 'Müteahhit gibi: her satışta sorar. Ürün hep aynı yerden satıldıysa ya da müşterinin son yeri varsa kartta önerir.',
+                                    FeatureSettings::PLACE_SALE_CUSTOMER => 'Boyacı / usta gibi: müşterinin şantiyesi varsa yalnız onlardan sorar, yoksa Genel. Panelde de yalnız müşterinin şantiyeleri.',
+                                ])
+                                ->default(FeatureSettings::PLACE_SALE_EVERY),
+                            Toggle::make('place_ask_purchase')->label('Alışta sor')
+                                ->helperText('Stoklu firmada açıksa ürünlü alış da yere yazılır (çiftlik: yem → ahır); kapalıysa stok ortak (fırın).'),
+                            Toggle::make('place_ask_expense')->label('Giderde sor')
                                 ->visible(fn (Get $get) => (bool) $get('feat_expenses')),
+                            Placeholder::make('place_ask_info')->hiddenLabel()
+                                ->content('Sorulmazsa Genel yazılır. Hiç yer yoksa adını ister ve yeni açar.'),
                         ])
-                        ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get)),
-                    Placeholder::make('place_ask_info')->hiddenLabel()
-                        ->content('Panelde yer kutusu her zaman görünür (boş = Genel). Kapalıysa WhatsApp sormaz, Genel yazar.')
-                        ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get)),
-                    Radio::make('place_sale_mode')->label('Satışta')
-                        ->options(FeatureSettings::PLACE_SALE_MODE_LABELS)
-                        ->descriptions([
-                            FeatureSettings::PLACE_SALE_OWN      => 'Şube / proje: satış hangi yerinden yapıldı. WhatsApp ısrar etmez — mesajda yer geçerse yazar.',
-                            FeatureSettings::PLACE_SALE_CUSTOMER => 'Alan müşterinin şantiyesi: listede yalnız onunkiler; şantiyesi yoksa direkt Genel. Şantiyeler müşteri sayfasından açılır.',
-                        ])
-                        ->default(FeatureSettings::PLACE_SALE_OWN)
                         ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get)),
                     Toggle::make('feat_place_reports')->label('Raporlar + ana sayfa')
                         ->visible(fn (Get $get) => (bool) $get('feat_places') || $placesLocked($get))

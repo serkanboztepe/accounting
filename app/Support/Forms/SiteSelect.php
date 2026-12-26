@@ -39,6 +39,19 @@ final class SiteSelect
             ->visible(fn () => Features::places());
     }
 
+    /** Alış / gider / ödeme yer kutusuna "+ Yeni" (26.12): yeni yer kimseye bağlanmaz. */
+    public static function creatable(Select $select): Select
+    {
+        $label = Labels::project();
+
+        return $select
+            ->createOptionForm([
+                TextInput::make('name')->label('Yeni ' . mb_strtolower($label) . ' adı')->required()->maxLength(255),
+            ])
+            ->createOptionModalHeading('Yeni ' . mb_strtolower($label))
+            ->createOptionUsing(fn (array $data): int => SiteProjects::open((string) $data['name'], null)->id);
+    }
+
     private static function party(Closure $partyId, Get $get): ?int
     {
         $id = $partyId($get);
