@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Ürünler listesinde "Toplu ürün gir" (31.12 Yen Yapı: 3 depo sayım kâğıdı, ~56 ürün): satır satır
- * Ad · Birim · Ambalaj (1 [birim] = [miktar]) · Sayılan stok · Alış · Satış. Stoklu firmada sayılan stok,
+ * Ad · Birim · Ambalaj (1 [birim] = [miktar]) · Sayılan stok · Satış (alış fiyatı alış kaydından gelir, 31.12). Stoklu firmada sayılan stok,
  * sayım tarihinde "Açılış sayımı" düzeltme hareketi olarak yazılır (Sayım düğmesiyle aynı yol: Product::countTo).
  * Boş ad satırı atlanır; aynı adlı kart varsa (ya da tabloda iki kez yazılmışsa) kaydetmez, satırda uyarır.
  */
@@ -57,13 +57,12 @@ class BulkCreateProductsAction
                     ->defaultItems(5)
                     ->reorderable(false)
                     ->table(array_values(array_filter([
-                        TableColumn::make('Ad')->width('30%'),
+                        TableColumn::make('Ad')->width('36%'),
                         TableColumn::make('Birim')->width('11%'),
                         TableColumn::make('Ambalaj')->width('11%'),
                         TableColumn::make('İçinde')->width('8%'),
                         $stock() ? TableColumn::make('Sayılan stok')->width('11%') : null,
-                        $purchases() ? TableColumn::make('Alış fiyatı')->width('14%') : null,
-                        TableColumn::make($purchases() ? 'Satış fiyatı' : 'Fiyat')->width('14%'),
+                        TableColumn::make($purchases() ? 'Satış fiyatı' : 'Fiyat')->width('17%'),
                     ])))
                     ->extraAttributes(TradeLines::keyboardNav())
                     ->schema([
@@ -113,11 +112,6 @@ class BulkCreateProductsAction
                             ->minValue(0)
                             ->visible($stock),
 
-                        MoneyInput::make('purchase_price', 'Alış fiyatı')
-                            ->hiddenLabel()
-                            ->required(false)
-                            ->visible($purchases),
-
                         MoneyInput::make('default_price', 'Satış fiyatı')
                             ->hiddenLabel()
                             ->required(false),
@@ -150,7 +144,6 @@ class BulkCreateProductsAction
                             'unit_id'          => $unitId,
                             'package_unit_id'  => $package ? self::resolveUnit($r['package_unit_name']) : null,
                             'package_quantity' => $package ? (float) $r['package_quantity'] : null,
-                            'purchase_price'   => ($p = Money::parse($r['purchase_price'] ?? null)) > 0 ? $p : null,
                             'default_price'    => ($p = Money::parse($r['default_price'] ?? null)) > 0 ? $p : null,
                             'is_active'        => true,
                         ]);

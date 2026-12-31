@@ -9,6 +9,9 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\TextInputColumn;
+use Filament\Notifications\Notification;
+use Filament\Support\RawJs;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
@@ -35,10 +38,33 @@ class ProductsTable
                     ->label('Birim')
                     ->toggleable(),
 
-                TextColumn::make('default_price')
-                    ->label('Varsayılan fiyat')
-                    ->formatStateUsing(fn ($state) => $state !== null ? Money::format($state) : '—')
-                    ->alignEnd(),
+                // Satış fiyatı listede yerinde düzeltilir (31.12); kutudan çıkınca / Enter ile kaydedilir, İşlem Geçmişi'ne düşer.
+                TextInputColumn::make('default_price')
+                    ->label(fn () => \App\Support\Features::stockPurchases() ? 'Satış fiyatı' : 'Varsayılan fiyat')
+                    ->state(fn (Product $record) => $record->default_price !== null ? Money::format((float) $record->default_price) : null)
+                    ->mask(RawJs::make(<<<'JS'
+                        $money($input, ',', '.', 2)
+                    JS))
+                    ->inputMode('decimal')
+                    ->placeholder('—')
+                    ->extraInputAttributes(['class' => 'text-end'])
+                    ->width('9rem')
+                    ->updateStateUsing(function ($state, Product $record) {
+                        $price = Money::parse($state);
+                        $record->update(['default_price' => $price > 0 ? $price : null]);
+
+                        return $record->default_price !== null ? Money::format((float) $record->default_price) : null;
+                    })
+                    ->afterStateUpdated(fn () => Notification::make()->success()->title('Fiyat kaydedildi')->duration(1500)->send()),
+
+                // Alış fiyatı elle değil alış kaydından gelir (her alışta son fiyat) — yalnız gösterilir.
+                TextColumn::make('purchase_price')
+                    ->label('Son alış')
+                    ->visible(fn () => (bool) \App\Support\Features::stockPurchases())
+                    ->formatStateUsing(fn ($state) => $state !== null ? Money::format((float) $state) : '—')
+                    ->placeholder('—')
+                    ->alignEnd()
+                    ->toggleable(),
 
                 TextColumn::make('current_stock')
                     ->label('Mevcut Stok')
@@ -71,6 +97,9 @@ class ProductsTable
                 \App\Filament\Resources\Products\Actions\CountStockAction::make(),
                 EditAction::make(),
                 DeleteAction::make(),
+            ])
+            ->toolbarActions([
+                \App\Filament\Resources\Products\Actions\UpdateSalePriceBulkAction::make(),
             ]);
     }
 }
