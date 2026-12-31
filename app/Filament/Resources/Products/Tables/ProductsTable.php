@@ -17,11 +17,13 @@ class ProductsTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn ($query) => $query->with(['unit', 'packageUnit']))
             ->columns([
                 TextColumn::make('name')
                     ->label('Ad')
                     ->searchable()
-                    ->sortable(),
+                    ->sortable()
+                    ->description(fn (Product $record) => $record->packageLabel()),
 
                 TextColumn::make('type')
                     ->label('Tür')

@@ -18,6 +18,20 @@ use Filament\Schemas\Schema;
 
 class ProductForm
 {
+    /** Birim seçimi; listede yoksa '+' ile adı yazılıp eklenir (aynı adlı varsa o seçilir). */
+    public static function unitSelect(string $name, string $label): Select
+    {
+        return Select::make($name)
+            ->label($label)
+            ->options(fn () => Unit::orderBy('name')->pluck('name', 'id'))
+            ->searchable()
+            ->preload()
+            ->createOptionForm([
+                TextInput::make('name')->label('Birim adı')->required()->maxLength(50),
+            ])
+            ->createOptionUsing(fn (array $data) => Unit::findOrCreateByName($data['name'])->getKey());
+    }
+
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
@@ -37,29 +51,47 @@ class ProductForm
             TextInput::make('name')
                 ->label('Ad')
                 ->required()
-                ->maxLength(255)
-                ->columnSpanFull(),
+                ->maxLength(255),
 
-            Select::make('unit_id')
-                ->label('Varsayılan birim')
-                ->options(fn () => Unit::orderBy('name')->pluck('name', 'id'))
-                ->searchable()
-                ->preload(),
+            self::unitSelect('unit_id', 'Varsayılan birim')
+                ->live(),
 
-            MoneyInput::make('default_price', 'Varsayılan fiyat')
-                ->label(fn () => \App\Support\Features::stockPurchases() ? 'Satış fiyatı' : 'Varsayılan fiyat')
-                ->required(false)
-                ->helperText('Teslimat/satışta seçilince otomatik gelir; düzenlenebilir.'),
-
+            // Ad + birim bir satırda, alış + satış fiyatı bir satırda (26.12).
             // Alışlar ekranı açık firmada: alışta gelen fiyat (her alışta kendiliğinden güncellenir).
             MoneyInput::make('purchase_price', 'Alış fiyatı')
                 ->required(false)
                 ->visible(fn () => (bool) \App\Support\Features::stockPurchases())
                 ->helperText('Alışta fiyat yazılmazsa bu kullanılır; her alışta son fiyatla güncellenir.'),
 
+            MoneyInput::make('default_price', 'Varsayılan fiyat')
+                ->label(fn () => \App\Support\Features::stockPurchases() ? 'Satış fiyatı' : 'Varsayılan fiyat')
+                ->required(false)
+                ->helperText('Teslimat/satışta seçilince otomatik gelir; düzenlenebilir.'),
+
+            // Ambalaj (31.12 Yen Yapı): "1 Palet = 64 Torba" — yalnız bilgi; stok kartın biriminde (en küçük satış birimi).
+            self::unitSelect('package_unit_id', 'Ambalaj')
+                ->prefix('1')
+                ->placeholder('Palet, koli…')
+                ->live()
+                ->requiredWith('package_quantity')
+                ->different('unit_id')
+                ->validationMessages(['different' => 'Ambalaj, kartın biriminden farklı olmalı (ör. 1 Palet = 64 Torba).'])
+                ->helperText('İsteğe bağlı. Stok yine kartın biriminde tutulur.'),
+
+            TextInput::make('package_quantity')
+                ->label('İçinde kaç tane?')
+                ->prefix('=')
+                ->suffix(fn (Get $get) => Unit::find($get('unit_id'))?->name)
+                ->numeric()
+                ->step('any')
+                ->minValue(1.01)
+                ->validationMessages(['min' => 'Ambalajın içindeki miktar 1\'den büyük olmalı.'])
+                ->requiredWith('package_unit_id'),
+
             Toggle::make('is_active')
                 ->label('Aktif')
-                ->default(true),
+                ->default(true)
+                ->columnSpanFull(),
 
             // Stok uyarısı her stoklu üründe (lastikçi: "bu ebattan 4 kalınca haber ver"); otomatik düşüş
             // isteğe bağlı (fırın: "günde 3 çuval un kullanıyorum").

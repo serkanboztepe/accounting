@@ -569,8 +569,7 @@ class AgreementForm
     {
         $unitId = null;
         if (filled($unitName = trim((string) ($data['unit_name'] ?? '')))) {
-            $unit = Unit::whereRaw('LOWER(name) = ?', [mb_strtolower($unitName)])->first();
-            $unitId = ($unit ?? Unit::create(['name' => $unitName, 'code' => self::unitCode($unitName)]))->id;
+            $unitId = Unit::findOrCreateByName($unitName)->id;
         }
 
         return TradeLines::createProduct([
@@ -578,17 +577,6 @@ class AgreementForm
             'type'    => \App\Support\Features::stock() ? ($data['type'] ?? Product::TYPE_PRODUCT) : Product::TYPE_SERVICE,
             'unit_id' => $unitId,
         ], $buy ? 'in' : 'out');
-    }
-
-    private static function unitCode(string $name): string
-    {
-        $base = str($name)->ascii()->lower()->replaceMatches('/[^a-z0-9]+/', '')->limit(20, '')->value() ?: 'birim';
-        $code = $base;
-        for ($i = 2; Unit::where('code', $code)->exists(); $i++) {
-            $code = $base . $i;
-        }
-
-        return $code;
     }
 
     /** Miktar + fiyat → tutar. Miktar silinirse karttan hesaplanan tutar da silinir (götürü sanılmasın). */

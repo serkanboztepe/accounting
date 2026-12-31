@@ -29,6 +29,7 @@ class Product extends Model
             'Ad'                 => $this->name,
             'Tür'                => self::TYPE_LABELS[$this->type] ?? $this->type,
             'Birim'              => \App\Models\ActivityLog::name(Unit::class, $this->unit_id),
+            'Ambalaj'            => $this->packageLabel(),
             'Satış fiyatı'       => \App\Models\ActivityLog::money($this->default_price),
             'Alış fiyatı'        => \App\Models\ActivityLog::money($this->purchase_price),
             'Aktif'              => \App\Models\ActivityLog::yes($this->is_active),
@@ -54,6 +55,8 @@ class Product extends Model
         'name',
         'type',
         'unit_id',
+        'package_unit_id',
+        'package_quantity',
         'default_price',
         'purchase_price',
         'is_active',
@@ -69,6 +72,7 @@ class Product extends Model
     protected $casts = [
         'default_price' => 'decimal:2',
         'purchase_price' => 'decimal:2',
+        'package_quantity' => 'decimal:2',
         'is_active'     => 'boolean',
         'auto_usage'    => 'boolean',
         'daily_usage'   => 'decimal:2',
@@ -95,6 +99,27 @@ class Product extends Model
     public function unit(): BelongsTo
     {
         return $this->belongsTo(Unit::class);
+    }
+
+    public function packageUnit(): BelongsTo
+    {
+        return $this->belongsTo(Unit::class, 'package_unit_id');
+    }
+
+    /** "1 Palet = 64 Torba" — ambalaj girilmemişse null. Yalnız bilgi; stok kartın biriminde tutulur. */
+    public function packageLabel(): ?string
+    {
+        if (! $this->package_unit_id || (float) $this->package_quantity <= 0) {
+            return null;
+        }
+
+        // Listede eager-load edilmiş ilişki kullanılır; değilse (kayıt sonrası İşlem Geçmişi) güncel id'den okunur.
+        $name = fn (string $relation, ?int $id) => $this->relationLoaded($relation) && $this->{$relation}?->getKey() === $id
+            ? $this->{$relation}->name
+            : ($id ? Unit::find($id)?->name : null);
+
+        return trim('1 ' . ($name('packageUnit', $this->package_unit_id) ?? '?') . ' = '
+            . \App\Support\StockUsage::quantity((float) $this->package_quantity) . ' ' . ($name('unit', $this->unit_id) ?? ''));
     }
 
     public function isProduct(): bool
