@@ -33,6 +33,12 @@ class ProductPriceEditTest extends TestCase
         $this->assertNull(U::newPrice(null, 'add', 50));           // fiyatı yok → atlanır
         $this->assertSame(50.0, U::newPrice(null, 'set', 50));     // hepsine aynı fiyat boşa da yazar
         $this->assertSame(73.33, U::newPrice(66.66, 'percent_up', 10)); // kuruşa yuvarlanır, TL'ye değil
+        // 5 ₺'ye yukarı: 71,50 → 75; 551,50 → 555; tam katı olduğu gibi; indirimde de yukarı.
+        $this->assertSame(75.0, U::newPrice(65.0, 'percent_up', 10, 'up5'));
+        $this->assertSame(555.0, U::newPrice(501.36, 'percent_up', 10, 'up5'));
+        $this->assertSame(75.0, U::newPrice(25.0, 'add', 50, 'up5'));
+        $this->assertSame(60.0, U::newPrice(65.0, 'percent_down', 10, 'up5'));
+        $this->assertSame(115.0, U::newPrice(65.0, 'add', 50, 'up5'));
     }
 
     public function test_bulk_add_50_tl_updates_only_sale_price_and_logs_each(): void
@@ -40,6 +46,13 @@ class ProductPriceEditTest extends TestCase
         $a = Product::create(['name' => 'PPE Yapıştırıcı', 'type' => Product::TYPE_PRODUCT, 'default_price' => 65, 'purchase_price' => 50]);
         $b = Product::create(['name' => 'PPE Sıva', 'type' => Product::TYPE_PRODUCT, 'default_price' => 80]);
         $c = Product::create(['name' => 'PPE Fiyatsız', 'type' => Product::TYPE_PRODUCT]);
+        $logsBefore = ActivityLog::count();
+        $d = Product::create(['name' => 'PPE Yuvarlanan', 'type' => Product::TYPE_PRODUCT, 'default_price' => 501.36]);
+
+        Livewire::test(ListProducts::class)
+            ->callTableBulkAction('updateSalePrice', [$d], data: ['method' => 'percent_up', 'value' => '10', 'rounding' => 'up5'])
+            ->assertHasNoTableBulkActionErrors();
+        $this->assertSame(555.0, (float) $d->fresh()->default_price);
         $logsBefore = ActivityLog::count();
 
         Livewire::test(ListProducts::class)
