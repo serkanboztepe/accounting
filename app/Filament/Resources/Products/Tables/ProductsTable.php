@@ -9,9 +9,6 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\TextInputColumn;
-use Filament\Notifications\Notification;
-use Filament\Support\RawJs;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
@@ -38,24 +35,12 @@ class ProductsTable
                     ->label('Birim')
                     ->toggleable(),
 
-                // Satış fiyatı listede yerinde düzeltilir (31.12); kutudan çıkınca / Enter ile kaydedilir, İşlem Geçmişi'ne düşer.
-                TextInputColumn::make('default_price')
+                // Fiyat listede yalnız gösterilir; düzeltme Toplu düzenle / Satış fiyatını güncelle'den (31.12).
+                TextColumn::make('default_price')
                     ->label(fn () => \App\Support\Features::stockPurchases() ? 'Satış fiyatı' : 'Varsayılan fiyat')
-                    ->state(fn (Product $record) => $record->default_price !== null ? Money::format((float) $record->default_price) : null)
-                    ->mask(RawJs::make(<<<'JS'
-                        $money($input, ',', '.', 2)
-                    JS))
-                    ->inputMode('decimal')
+                    ->formatStateUsing(fn ($state) => $state !== null ? Money::format((float) $state) : '—')
                     ->placeholder('—')
-                    ->extraInputAttributes(['class' => 'text-end'])
-                    ->width('9rem')
-                    ->updateStateUsing(function ($state, Product $record) {
-                        $price = Money::parse($state);
-                        $record->update(['default_price' => $price > 0 ? $price : null]);
-
-                        return $record->default_price !== null ? Money::format((float) $record->default_price) : null;
-                    })
-                    ->afterStateUpdated(fn () => Notification::make()->success()->title('Fiyat kaydedildi')->duration(1500)->send()),
+                    ->alignEnd(),
 
                 // Alış fiyatı elle değil alış kaydından gelir (her alışta son fiyat) — yalnız gösterilir.
                 TextColumn::make('purchase_price')
