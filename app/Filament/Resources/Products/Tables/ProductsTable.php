@@ -99,6 +99,7 @@ class ProductsTable
                 DeleteAction::make(),
             ])
             ->toolbarActions([
+                \App\Filament\Resources\Products\Actions\BulkEditProductsAction::makeBulk(),
                 \App\Filament\Resources\Products\Actions\UpdateSalePriceBulkAction::make(),
             ]);
     }

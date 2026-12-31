@@ -167,7 +167,7 @@ class BulkCreateProductsAction
     private const NEW = 'new:';
 
     /** Seçim kutusu: değer birim id'si ya da listede olmayan ad için "new:Teneke". */
-    private static function unitPick(string $name, string $placeholder): Select
+    public static function unitPick(string $name, string $placeholder): Select
     {
         return Select::make($name)
             ->hiddenLabel()
@@ -191,7 +191,7 @@ class BulkCreateProductsAction
     }
 
     /** Karşılaştırma için birimin adı (küçük harf). */
-    private static function unitName(mixed $value): ?string
+    public static function unitName(mixed $value): ?string
     {
         if (blank($value)) {
             return null;
@@ -202,7 +202,7 @@ class BulkCreateProductsAction
     }
 
     /** Kayıtta: id ise o, "new:Ad" ise adıyla bulunur ya da eklenir. */
-    private static function resolveUnit(mixed $value): ?int
+    public static function resolveUnit(mixed $value): ?int
     {
         if (blank($value)) {
             return null;
