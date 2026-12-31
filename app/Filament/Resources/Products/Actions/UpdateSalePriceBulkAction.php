@@ -53,7 +53,7 @@ class UpdateSalePriceBulkAction
                     ->label(fn (Get $get) => $get('method') === 'set' ? 'Yeni fiyat' : 'Kaç?')
                     ->prefix(fn (Get $get) => in_array($get('method'), ['percent_up', 'percent_down'], true) ? '%' : '₺')
                     ->required()
-                    ->live(onBlur: true)
+                    ->live(debounce: 400) // yazarken önizleme güncellenir (31.12: kutudan çıkınca görünmesi anlaşılmıyordu)
                     ->rules([fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
                         $v = Money::parse($value);
                         if ($v <= 0) {
