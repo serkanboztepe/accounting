@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Repeater\TableColumn;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
@@ -85,23 +86,15 @@ class BulkCreateProductsAction
                                 }
                             }]),
 
-                        // Dar hücrede açılır liste + '+' sıkışıyordu (31.12): yazı kutusu + öneri listesi; kayıtta
-                        // birim adıyla bulunur ya da eklenir (Unit::findOrCreateByName).
-                        TextInput::make('unit_name')
-                            ->hiddenLabel()
-                            ->placeholder('Torba')
-                            ->datalist(fn () => Unit::orderBy('name')->pluck('name')->all())
-                            ->maxLength(50)
+                        // Dar hücrede '+' düğmesi sıkıştırıyordu, yazı kutusunda seçip silmek zordu (31.12): seçim kutusu (× ile
+                        // temizlenir), listede olmayan ad yazılınca en altta "… (yeni)" çıkar; kayıtta birim eklenir.
+                        self::unitPick('unit_name', 'Torba')
                             ->required(fn (Get $get) => filled($get('package_unit_name'))),
 
-                        TextInput::make('package_unit_name')
-                            ->hiddenLabel()
-                            ->placeholder('Palet')
-                            ->datalist(fn () => Unit::orderBy('name')->pluck('name')->all())
-                            ->maxLength(50)
+                        self::unitPick('package_unit_name', 'Palet')
                             ->requiredWith('package_quantity')
                             ->rules([fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
-                                if (filled($value) && mb_strtolower(trim((string) $value)) === mb_strtolower(trim((string) $get('unit_name')))) {
+                                if (filled($value) && self::unitName($value) === self::unitName($get('unit_name'))) {
                                     $fail('Birimden farklı olmalı.');
                                 }
                             }]),
@@ -149,13 +142,13 @@ class BulkCreateProductsAction
 
                             continue;
                         }
-                        $unitId = filled($u = trim((string) ($r['unit_name'] ?? ''))) ? Unit::findOrCreateByName($u)->getKey() : null;
-                        $package = filled($pu = trim((string) ($r['package_unit_name'] ?? ''))) && (float) ($r['package_quantity'] ?? 0) > 1;
+                        $unitId = self::resolveUnit($r['unit_name'] ?? null);
+                        $package = filled($r['package_unit_name'] ?? null) && (float) ($r['package_quantity'] ?? 0) > 1;
                         $product = Product::create([
                             'name'             => $name,
                             'type'             => $stock() ? Product::TYPE_PRODUCT : Product::TYPE_SERVICE,
                             'unit_id'          => $unitId,
-                            'package_unit_id'  => $package ? Unit::findOrCreateByName($pu)->getKey() : null,
+                            'package_unit_id'  => $package ? self::resolveUnit($r['package_unit_name']) : null,
                             'package_quantity' => $package ? (float) $r['package_quantity'] : null,
                             'purchase_price'   => ($p = Money::parse($r['purchase_price'] ?? null)) > 0 ? $p : null,
                             'default_price'    => ($p = Money::parse($r['default_price'] ?? null)) > 0 ? $p : null,
@@ -176,5 +169,57 @@ class BulkCreateProductsAction
                     ->body($skipped ? 'Zaten vardı, atlandı: ' . implode(', ', $skipped) : null)
                     ->send();
             });
+    }
+
+    private const NEW = 'new:';
+
+    /** Seçim kutusu: değer birim id'si ya da listede olmayan ad için "new:Teneke". */
+    private static function unitPick(string $name, string $placeholder): Select
+    {
+        return Select::make($name)
+            ->hiddenLabel()
+            ->placeholder($placeholder)
+            ->searchable()
+            ->options(fn () => Unit::orderBy('name')->pluck('name', 'id')->all())
+            ->getSearchResultsUsing(function (?string $search) {
+                $search = trim((string) $search);
+                $found = Unit::when($search !== '', fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($search) . '%']))
+                    ->orderBy('name')->limit(50)->pluck('name', 'id')->all();
+                $exact = collect($found)->contains(fn ($n) => mb_strtolower($n) === mb_strtolower($search));
+                if ($search !== '' && ! $exact) {
+                    $found[self::NEW . $search] = $search . ' (yeni)';
+                }
+
+                return $found;
+            })
+            ->getOptionLabelUsing(fn ($value) => str_starts_with((string) $value, self::NEW)
+                ? substr((string) $value, strlen(self::NEW)) . ' (yeni)'
+                : Unit::find($value)?->name);
+    }
+
+    /** Karşılaştırma için birimin adı (küçük harf). */
+    private static function unitName(mixed $value): ?string
+    {
+        if (blank($value)) {
+            return null;
+        }
+        $name = str_starts_with((string) $value, self::NEW) ? substr((string) $value, strlen(self::NEW)) : Unit::find($value)?->name;
+
+        return $name === null ? null : mb_strtolower(trim($name));
+    }
+
+    /** Kayıtta: id ise o, "new:Ad" ise adıyla bulunur ya da eklenir. */
+    private static function resolveUnit(mixed $value): ?int
+    {
+        if (blank($value)) {
+            return null;
+        }
+        if (str_starts_with((string) $value, self::NEW)) {
+            $name = trim(substr((string) $value, strlen(self::NEW)));
+
+            return $name === '' ? null : Unit::findOrCreateByName($name)->getKey();
+        }
+
+        return Unit::whereKey($value)->value('id');
     }
 }
