@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\Products\Actions;
 
-use App\Filament\Resources\Products\Schemas\ProductForm;
 use App\Models\Product;
+use App\Models\Unit;
 use App\Support\Features;
 use App\Support\Forms\MoneyInput;
 use App\Support\Forms\TradeLines;
@@ -56,10 +56,10 @@ class BulkCreateProductsAction
                     ->defaultItems(5)
                     ->reorderable(false)
                     ->table(array_values(array_filter([
-                        TableColumn::make('Ad')->width('28%'),
-                        TableColumn::make('Birim')->width('12%'),
-                        TableColumn::make('Ambalaj (1 …)')->width('12%'),
-                        TableColumn::make('İçinde')->width('9%'),
+                        TableColumn::make('Ad')->width('30%'),
+                        TableColumn::make('Birim')->width('11%'),
+                        TableColumn::make('Ambalaj')->width('11%'),
+                        TableColumn::make('İçinde')->width('8%'),
                         $stock() ? TableColumn::make('Sayılan stok')->width('11%') : null,
                         $purchases() ? TableColumn::make('Alış fiyatı')->width('14%') : null,
                         TableColumn::make($purchases() ? 'Satış fiyatı' : 'Fiyat')->width('14%'),
@@ -85,16 +85,26 @@ class BulkCreateProductsAction
                                 }
                             }]),
 
-                        ProductForm::unitSelect('unit_id', 'Birim')
+                        // Dar hücrede açılır liste + '+' sıkışıyordu (31.12): yazı kutusu + öneri listesi; kayıtta
+                        // birim adıyla bulunur ya da eklenir (Unit::findOrCreateByName).
+                        TextInput::make('unit_name')
                             ->hiddenLabel()
-                            ->required(fn (Get $get) => filled($get('package_unit_id'))),
+                            ->placeholder('Torba')
+                            ->datalist(fn () => Unit::orderBy('name')->pluck('name')->all())
+                            ->maxLength(50)
+                            ->required(fn (Get $get) => filled($get('package_unit_name'))),
 
-                        ProductForm::unitSelect('package_unit_id', 'Ambalaj')
+                        TextInput::make('package_unit_name')
                             ->hiddenLabel()
-                            ->placeholder('Palet…')
+                            ->placeholder('Palet')
+                            ->datalist(fn () => Unit::orderBy('name')->pluck('name')->all())
+                            ->maxLength(50)
                             ->requiredWith('package_quantity')
-                            ->different('unit_id')
-                            ->validationMessages(['different' => 'Birimden farklı olmalı.']),
+                            ->rules([fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                                if (filled($value) && mb_strtolower(trim((string) $value)) === mb_strtolower(trim((string) $get('unit_name')))) {
+                                    $fail('Birimden farklı olmalı.');
+                                }
+                            }]),
 
                         TextInput::make('package_quantity')
                             ->hiddenLabel()
@@ -139,12 +149,13 @@ class BulkCreateProductsAction
 
                             continue;
                         }
-                        $package = filled($r['package_unit_id'] ?? null) && (float) ($r['package_quantity'] ?? 0) > 1;
+                        $unitId = filled($u = trim((string) ($r['unit_name'] ?? ''))) ? Unit::findOrCreateByName($u)->getKey() : null;
+                        $package = filled($pu = trim((string) ($r['package_unit_name'] ?? ''))) && (float) ($r['package_quantity'] ?? 0) > 1;
                         $product = Product::create([
                             'name'             => $name,
                             'type'             => $stock() ? Product::TYPE_PRODUCT : Product::TYPE_SERVICE,
-                            'unit_id'          => $r['unit_id'] ?? null,
-                            'package_unit_id'  => $package ? $r['package_unit_id'] : null,
+                            'unit_id'          => $unitId,
+                            'package_unit_id'  => $package ? Unit::findOrCreateByName($pu)->getKey() : null,
                             'package_quantity' => $package ? (float) $r['package_quantity'] : null,
                             'purchase_price'   => ($p = Money::parse($r['purchase_price'] ?? null)) > 0 ? $p : null,
                             'default_price'    => ($p = Money::parse($r['default_price'] ?? null)) > 0 ? $p : null,

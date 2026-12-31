@@ -59,15 +59,14 @@ class BulkProductEntryTest extends TestCase
         config(['modules.stock' => true]);
         $torba = Unit::findOrCreateByName('Torba');
         $palet = Unit::findOrCreateByName('Palet');
-        $teneke = Unit::findOrCreateByName('Teneke');
 
         Livewire::test(ListProducts::class)
             ->callAction('bulkCreateProducts', data: [
                 'count_date' => '2026-12-23',
                 'rows' => [
-                    ['name' => 'BPE Famori yapıştırıcı', 'unit_id' => $torba->id, 'package_unit_id' => $palet->id, 'package_quantity' => 64, 'counted' => 688, 'default_price' => '65,00'],
-                    ['name' => 'BPE Silikonlu boya Mix 1', 'unit_id' => $teneke->id, 'counted' => 218],
-                    ['name' => '', 'unit_id' => null],
+                    ['name' => 'BPE Famori yapıştırıcı', 'unit_name' => 'torba', 'package_unit_name' => 'Palet', 'package_quantity' => 64, 'counted' => 688, 'default_price' => '65,00'],
+                    ['name' => 'BPE Silikonlu boya Mix 1', 'unit_name' => 'BPE Teneke', 'counted' => 218],
+                    ['name' => '', 'unit_name' => null],
                 ],
             ])
             ->assertHasNoActionErrors();
@@ -82,7 +81,12 @@ class BulkProductEntryTest extends TestCase
         $this->assertSame('2026-12-23', $m->movement_date->toDateString());
         $this->assertSame('Açılış sayımı', $m->notes);
 
-        $this->assertSame(218.0, Product::where('name', 'BPE Silikonlu boya Mix 1')->firstOrFail()->currentStock());
+        $boya = Product::where('name', 'BPE Silikonlu boya Mix 1')->firstOrFail();
+        $this->assertSame(218.0, $boya->currentStock());
+        // Yazılan birim yoksa eklenir; varsa (büyük/küçük harf fark etmez) o kullanılır.
+        $this->assertSame('BPE Teneke', $boya->unit->name);
+        $this->assertSame($torba->id, $y->unit_id);
+        $this->assertSame($palet->id, $y->package_unit_id);
         $this->assertSame(0, Product::where('name', '')->count());
     }
 
@@ -106,12 +110,10 @@ class BulkProductEntryTest extends TestCase
 
     public function test_package_must_differ_from_unit(): void
     {
-        $torba = Unit::findOrCreateByName('Torba');
-
         Livewire::test(ListProducts::class)
             ->callAction('bulkCreateProducts', data: [
                 'count_date' => now()->toDateString(),
-                'rows' => [['name' => 'BPE Hatalı ambalaj', 'unit_id' => $torba->id, 'package_unit_id' => $torba->id, 'package_quantity' => 10]],
+                'rows' => [['name' => 'BPE Hatalı ambalaj', 'unit_name' => 'Torba', 'package_unit_name' => 'torba', 'package_quantity' => 10]],
             ])
             ->assertHasActionErrors();
 
