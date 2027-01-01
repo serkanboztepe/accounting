@@ -58,6 +58,7 @@ class HubFirm extends Model
         'place_sale'          => null,  // 26.12: satışta none | cash | every | customer (FeatureSettings::PLACE_SALE_*); boş = eskiden türetilir
         'sector'              => null,  // işletme türü (config/sectors.php) — asistan karşısındakinin işini bilsin; paketten ayrı
         'business_note'       => null,  // tek satır işletme notu ("çoğunlukla vadeli çekle öder")
+        'personal_budget'     => false, // 01.01.2027: kişisel hesap — "Aylık Durum" (gelir − gider) ekranı + WhatsApp dönem cevabı (PersonalBudget)
     ];
 
     protected static function booted(): void
@@ -147,6 +148,7 @@ class HubFirm extends Model
             'place_sale'          => in_array($s['place_sale'] ?? null, FeatureSettings::PLACE_SALE_MODES, true) ? $s['place_sale'] : null,
             'sector'              => array_key_exists((string) ($s['sector'] ?? ''), (array) config('sectors')) ? $s['sector'] : null,
             'business_note'       => is_string($s['business_note'] ?? null) && trim($s['business_note']) !== '' ? mb_substr(trim($s['business_note']), 0, 300) : null,
+            'personal_budget'     => (bool) ($s['personal_budget'] ?? false),
             'features'            => is_array($s['features'] ?? null) ? FeatureSettings::normalizeFeatures($s['features']) : null,
             'assistant'           => is_array($s['assistant'] ?? null) ? array_map('boolval', $s['assistant']) : null,
             'legacy'              => is_array($s['legacy'] ?? null) ? array_map('boolval', $s['legacy']) : null,
@@ -205,6 +207,7 @@ class HubFirm extends Model
             'check_reminder_days' => array_values(array_unique(array_map('intval', $days))),
             'sector'              => array_key_exists((string) ($data['sector'] ?? ''), (array) config('sectors')) ? $data['sector'] : null,
             'business_note'       => mb_substr(trim((string) ($data['business_note'] ?? '')), 0, 300) ?: null,
+            'personal_budget'     => (bool) ($data['personal_budget'] ?? false),
         ]);
     }
 
@@ -222,6 +225,7 @@ class HubFirm extends Model
             'personal_parties'    => $s['party_groups'] === FeatureSettings::PARTY_GROUPS_PERSONAL,
             'sector'              => $s['sector'],
             'business_note'       => $s['business_note'],
+            'personal_budget'     => $s['personal_budget'],
             'cari_lock'           => $s['cari_lock'],
             'cari_lock_minutes'   => $s['cari_lock_minutes'],
             'check_reminder_days' => implode(',', $s['check_reminder_days']),

@@ -195,6 +195,12 @@ final class Features
         return self::on('report_monthly');
     }
 
+    /** Kişisel hesap (01.01.2027): "Aylık Durum" = gelir (Para aldım) − gider; WhatsApp dönem sorusu da bunu söyler. Hub: Kişisel hesap. */
+    public static function personalBudget(): bool
+    {
+        return (bool) config('app.personal_budget');
+    }
+
     // ── Anlaşmalar, Hisse, Emlak ──────────────────────────────────────
 
     public static function agreements(): bool

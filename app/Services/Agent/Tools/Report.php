@@ -81,6 +81,21 @@ final class Report
         if ($to->lt($from)) {
             [$from, $to] = [$to, $from];
         }
+        // Kişisel hesap (01.01.2027): "bu ay durumum" = gelir − gider; ekrandaki Aylık Durum ile aynı sınıf.
+        if (Features::personalBudget()) {
+            $b = \App\Support\PersonalBudget::forRange($from, $to);
+
+            return array_filter([
+                'başlık' => $b['label'] . ' — kişisel durum',
+                'gelir (kişilerden Para aldım)' => $b['income'],
+                'gelir_kaynakları' => $b['income_by_source'] ?: null,
+                'gider' => $b['expenses'],
+                'gider_kategorileri' => $b['expenses_by_category'] ?: null,
+                'kalan (gelir − gider)' => $b['result'],
+                'kişilere_ödenen (sonuca dahil değil)' => $b['payments'] ?: null,
+                'not' => 'Kişisel hesap: ciro/alış yok. Kişilere yapılan ödeme sonuca girmez (borç verme / geri ödeme olabilir).',
+            ], fn ($v) => $v !== null);
+        }
         $r = MonthlyResult::forRange($from, $to, $project?->id);
         $oneDay = $from->isSameDay($to);
 

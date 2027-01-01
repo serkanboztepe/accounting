@@ -102,6 +102,7 @@ class Tenancy
             'app.place_sale'              => $settings['place_sale'],
             'app.sector'                  => $settings['sector'],
             'app.business_note'           => $settings['business_note'],
+            'app.personal_budget'         => $settings['personal_budget'],
             'services.whatsapp.reminder_phones'     => $firm->reminderPhones(),
             'services.whatsapp.check_reminder_days' => $settings['check_reminder_days'],
             'filesystems.disks.public'    => array_merge($public, [
