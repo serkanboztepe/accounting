@@ -5,12 +5,14 @@ namespace App\Filament\Hub\HubFirms;
 use App\Models\HubFirm;
 use App\Models\HubLedgerEntry;
 use App\Support\FirmPlan;
+use App\Support\PaymentReminder;
 use App\Support\Money;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
@@ -25,7 +27,7 @@ final class PlanActions
 {
     public static function group(HubFirm $firm): ActionGroup
     {
-        return ActionGroup::make([self::plan($firm), self::paid($firm), self::suspend($firm), self::resume($firm)])
+        return ActionGroup::make([self::plan($firm), self::paid($firm), self::remindNow($firm), self::suspend($firm), self::resume($firm)])
             ->label('Abonelik · ' . FirmPlan::status($firm)[1])
             ->icon(Heroicon::OutlinedCreditCard)
             ->color(FirmPlan::status($firm)[0])
@@ -39,7 +41,8 @@ final class PlanActions
             ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
             ->modalHeading('Abonelik planı')
             ->fillForm(fn () => ['plan' => $firm->plan, 'plan_amount' => $firm->plan_amount, 'plan_day' => $firm->plan_day,
-                'plan_started_on' => $firm->plan_started_on?->toDateString(), 'trial_ends_on' => $firm->trial_ends_on?->toDateString()])
+                'plan_started_on' => $firm->plan_started_on?->toDateString(), 'trial_ends_on' => $firm->trial_ends_on?->toDateString(),
+                'payment_reminder' => PaymentReminder::enabled($firm)])
             ->schema([
                 Select::make('plan')->label('Plan')->options(FirmPlan::PLANS)->required()->live()->native(false),
                 TextInput::make('plan_amount')->label(fn (Get $get) => $get('plan') === 'yearly' ? 'Yıllık ücret (₺)' : 'Aylık ücret (₺)')
@@ -49,6 +52,9 @@ final class PlanActions
                 TextInput::make('plan_day')->label('Ayın kaçında ödenir')->numeric()->minValue(1)->maxValue(31)
                     ->helperText('Boş = başlangıç günü')->visible(fn (Get $get) => $get('plan') === 'monthly'),
                 DatePicker::make('trial_ends_on')->label('Deneme bitişi')->required()->visible(fn (Get $get) => $get('plan') === 'trial'),
+                Toggle::make('payment_reminder')->label('Ödeme hatırlatması gönder')
+                    ->helperText('Ödeme günü yönetici numarasına IBAN\'lı hatırlatma, ödenmezse 3 gün sonra bir kez daha; 7. gün yalnız sana haber. "Ödedi" girilince durur. Kendiliğinden durdurma yok.')
+                    ->visible(fn (Get $get) => in_array($get('plan'), ['monthly', 'yearly'], true)),
             ])
             ->action(function (array $data) use ($firm) {
                 $paid = in_array($data['plan'], ['monthly', 'yearly'], true);
@@ -58,6 +64,7 @@ final class PlanActions
                     'plan_started_on' => $paid ? $data['plan_started_on'] : null,
                     'plan_day' => $data['plan'] === 'monthly' && ! empty($data['plan_day']) ? (int) $data['plan_day'] : null,
                     'trial_ends_on' => $data['plan'] === 'trial' ? $data['trial_ends_on'] : null,
+                    'settings' => array_merge((array) $firm->settings, ['payment_reminder' => $paid && ! empty($data['payment_reminder'])]),
                 ]);
                 Notification::make()->success()->title('Plan kaydedildi')->send();
             });
@@ -87,6 +94,33 @@ final class PlanActions
                     'currency' => 'TRY', 'starts_on' => $p[0]->toDateString(), 'ends_on' => $p[1]->toDateString(),
                     'paid_on' => $data['paid_on'], 'note' => $data['note'] ?? null]);
                 Notification::make()->success()->title(FirmPlan::periodLabel($firm, $p) . ' ödendi — ' . Money::format((float) $data['amount']) . ' ₺')->send();
+            });
+    }
+
+    /** Elle hatırlatma (gecikmiş dönem için tek tık) — metin pencerede görünür, onayla gider. */
+    private static function remindNow(HubFirm $firm): Action
+    {
+        return Action::make('remindNow')
+            ->label('Ödeme hatırlat')
+            ->icon(Heroicon::OutlinedBellAlert)
+            ->color('warning')
+            ->visible(fn () => $firm->is_active && $firm->suspended_at === null && PaymentReminder::due($firm) !== null)
+            ->requiresConfirmation()
+            ->modalHeading(fn () => 'Ödeme hatırlatması: ' . FirmPlan::periodLabel($firm, PaymentReminder::due($firm)[0]))
+            ->modalDescription(fn () => new \Illuminate\Support\HtmlString(nl2br(e('Yönetici numarasına gidecek:' . "\n\n" . PaymentReminder::text($firm, PaymentReminder::due($firm)[0])
+                . (PaymentReminder::recipients($firm) === [] ? "\n\n⚠ Firmada yönetici numarası yok." : '')))))
+            ->modalSubmitActionLabel('Gönder')
+            ->action(function () use ($firm) {
+                $due = PaymentReminder::due($firm);
+                if (! $due) {
+                    return;
+                }
+                $r = PaymentReminder::sendToCustomer($firm, $due[0], PaymentReminder::MANUAL);
+                $n = Notification::make()->title($r['sent'] !== [] ? 'Hatırlatma gönderildi (' . count($r['sent']) . ' numara)' : 'Gönderilemedi');
+                if ($r['skipped'] !== []) {
+                    $n->body(collect($r['skipped'])->map(fn ($why, $phone) => $phone . ': ' . $why)->implode("\n"));
+                }
+                ($r['sent'] !== [] ? $n->success() : $n->danger())->send();
             });
     }
 

@@ -83,6 +83,8 @@ return [
         'welcome_content_sid' => env('WHATSAPP_WELCOME_SID'),
         // Akşam mesajı ("aksam_sorusu", düğmeli, {{1}} = ilk ad). Onaylı değilse yalnız son 24 saatte yazana düz metin.
         'nudge_content_sid' => env('WHATSAPP_NUDGE_SID'),
+        // Abonelik ödeme hatırlatması ("odeme_hatirlatma", {{1}} = dönem, {{2}} = tutar). Onaylı değilse yalnız son 24 saatte yazana düz metin.
+        'payment_reminder_content_sid' => env('WHATSAPP_PAYMENT_REMINDER_SID'),
         // Günlük konuşma analizi özeti kime gider (yönetici, virgülle). Boşsa gönderilmez.
         'admin_phones' => array_values(array_filter(array_map('trim', explode(',', (string) env('WHATSAPP_ADMIN_PHONES', ''))))),
         // Çek hatırlatması kime gider (virgülle). Boşsa gönderilmez.
@@ -102,6 +104,12 @@ return [
     'dev_usage' => [
         'url' => env('DEV_USAGE_URL'),
         'secret' => env('DEV_USAGE_SECRET'),
+    ],
+
+    // Abonelik ödeme hatırlatmasında yazan hesap (PaymentReminder) — kullanıcı 02.01.2027.
+    'billing' => [
+        'iban' => env('BILLING_IBAN', 'TR29 0001 0013 7557 0299 4450 01'),
+        'holder' => env('BILLING_HOLDER', 'Serkan Boztepe'),
     ],
 
 ];

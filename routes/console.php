@@ -41,6 +41,7 @@ if (config('tenancy.enabled')) {
     Schedule::command('tenants:run "reminders:send"')->everyFiveMinutes()->withoutOverlapping(10);
     // Yarım kalan kayıt: 30 dk sessizlikte bir kez, ertesi gün bir kez daha (gece ve 24 saat dışı yok).
     Schedule::command('tenants:run "drafts:follow-up"')->everyFiveMinutes()->withoutOverlapping(10);
+    Schedule::command('hub:payment-reminders')->dailyAt('10:00')->timezone('Europe/Istanbul'); // abonelik ödeme hatırlatması (PaymentReminder)
     // Günlük konuşma analizi: dünün konuşmaları → numaralı rapor (hub) + yöneticiye WhatsApp özeti.
     Schedule::command('ai:credit-check')->hourly(); // Faz 5: tahmini kredi < 5 $ → yöneticiye WhatsApp (günde 1)
     // Ajanın ortak öneki (araçlar + çekirdek, tüm firmalarda aynı, 1 saat önbellek) gündüz sıcak kalsın (23.11): okuma ≈0,005 $.

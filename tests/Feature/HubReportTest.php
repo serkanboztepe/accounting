@@ -190,6 +190,6 @@ class HubReportTest extends TestCase
         $group = \App\Filament\Hub\HubFirms\PlanActions::group($f);
         $this->assertSame('Abonelik · 🔴 Kasım 2026 gecikti (5 gün)', $group->getLabel());
         $names = array_map(fn ($a) => $a->getName(), $group->getActions());
-        $this->assertSame(['plan', 'paid', 'suspend', 'resume'], $names);
+        $this->assertSame(['plan', 'paid', 'remindNow', 'suspend', 'resume'], $names);
     }
 }
