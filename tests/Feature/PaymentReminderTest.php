@@ -84,7 +84,7 @@ class PaymentReminderTest extends TestCase
         $this->assertCount(1, $sent, 'yalnız yönetici numarasına');
         $this->assertSame('whatsapp:+' . self::MANAGER, $sent[0]['to']);
         $this->assertSame('HXpay', $sent[0]['sid']);
-        $this->assertSame(['1' => 'Ocak 2027', '2' => '2.500,00'], $sent[0]['vars']);
+        $this->assertSame(['1' => 'Ocak 2027 aylık', '2' => '2.500,00'], $sent[0]['vars']);
         $this->assertSame(1, WhatsappMessage::where('kind', 'payment_reminder')->where('phone', self::MANAGER)->count(), 'asistan konuşmada görsün');
 
         $this->on('2027-01-02');
@@ -110,7 +110,7 @@ class PaymentReminderTest extends TestCase
         $this->assertCount(3, $this->sentMessages());
         $this->on('2027-02-01');
         $this->assertCount(4, $this->sentMessages());
-        $this->assertSame(['1' => 'Şubat 2027', '2' => '2.500,00'], $this->sentMessages()[3]['vars']);
+        $this->assertSame(['1' => 'Şubat 2027 aylık', '2' => '2.500,00'], $this->sentMessages()[3]['vars']);
     }
 
     public function test_off_by_default_and_not_for_suspended(): void

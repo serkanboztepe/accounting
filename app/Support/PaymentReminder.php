@@ -82,13 +82,18 @@ final class PaymentReminder
         return $stage ? [$stage, $p, $late] : null;
     }
 
-    /** Müşteriye giden metin (düz metin yolu; şablonda {{1}} = dönem, {{2}} = tutar). */
+    /** Müşteriye giden metin (düz metin yolu; şablonda {{1}} = periodWords, {{2}} = tutar). */
     public static function text(HubFirm $firm, array $p): string
     {
-        return '⏰ Hatırlatma: *Hesap Asistanım* ' . FirmPlan::periodLabel($firm, $p) . ' ' . ($firm->plan === 'yearly' ? 'yıllık' : 'aylık')
-            . ' ücretiniz *' . Money::format((float) $firm->plan_amount) . " ₺*.\n"
+        return '⏰ Hatırlatma: *Hesap Asistanım* ' . self::periodWords($firm, $p) . ' ücretiniz *' . Money::format((float) $firm->plan_amount) . " ₺*.\n"
             . 'Ödeme için IBAN: ' . config('services.billing.iban') . ' (Alıcı: ' . config('services.billing.holder') . ")\n"
             . 'Ödediyseniz bu mesajı dikkate almayın 🙏 Sorularınız için: wa.me/905453606783';
+    }
+
+    /** "Ocak 2027 aylık" / "01.12.2026 – 30.11.2027 yıllık" — şablonda {{1}}. */
+    public static function periodWords(HubFirm $firm, array $p): string
+    {
+        return FirmPlan::periodLabel($firm, $p) . ' ' . ($firm->plan === 'yearly' ? 'yıllık' : 'aylık');
     }
 
     /** @return list<string> firmanın etkin yönetici numaraları */
@@ -116,7 +121,7 @@ final class PaymentReminder
                     continue;
                 }
                 $ok = $template
-                    ? $sender->sendTemplate($phone, $sid, ['1' => FirmPlan::periodLabel($firm, $p), '2' => Money::format((float) $firm->plan_amount)], 'odeme_hatirlatma')
+                    ? $sender->sendTemplate($phone, $sid, ['1' => self::periodWords($firm, $p), '2' => Money::format((float) $firm->plan_amount)], 'odeme_hatirlatma')
                     : $sender->sendText($phone, $text);
                 if ($ok) {
                     // Müşterinin asistanı konuşmada görsün: "ödedim" cevabı defterine kayıt sanılmasın (ajan geçmişi okur).
